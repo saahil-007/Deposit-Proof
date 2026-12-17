@@ -1,0 +1,8 @@
+{
+  "name": "Deposit Proof",
+  "description": "A tamper-evident, two-party move-in and move-out condition ledger for rental flats.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

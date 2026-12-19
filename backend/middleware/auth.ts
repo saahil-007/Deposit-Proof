@@ -87,6 +87,11 @@ async function resolveAuth(
   if (!rawToken) return null;
 
   if (viaCookie && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    const fetchSite = req.get('sec-fetch-site')?.toLowerCase();
+    if (fetchSite === 'cross-site') {
+      throw new AppError(403, 'FORBIDDEN', 'Cross-site mutation rejected.');
+    }
+
     const origin = req.get('origin') || req.get('referer');
     if (origin) {
       try {

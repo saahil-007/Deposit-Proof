@@ -37,7 +37,8 @@ export function validateBody<T>(schema: ZodType<T>) {
 
 export function validateQuery<T>(schema: ZodType<T>) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const parsed = schema.safeParse(req.query);
+    const sanitized = stripUnsafeKeys(req.query);
+    const parsed = schema.safeParse(sanitized);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
       next(
@@ -46,6 +47,19 @@ export function validateQuery<T>(schema: ZodType<T>) {
       return;
     }
     res.locals.validatedQuery = parsed.data;
+    next();
+  };
+}
+
+export function validateParam(paramName: string, pattern: RegExp, message: string) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const raw = req.params[paramName];
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value || !pattern.test(value)) {
+      next(new AppError(400, 'VALIDATION_ERROR', message));
+      return;
+    }
+    req.params[paramName] = value;
     next();
   };
 }

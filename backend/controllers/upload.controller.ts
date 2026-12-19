@@ -1,20 +1,8 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { AppDatabase } from '../config/db.ts';
+import { requireDatabase, type AppDatabase } from '../config/db.ts';
 import { AppError } from '../lib/errors.ts';
 import { getPhotoForMember, savePhotoUpload } from '../services/upload.service.ts';
 import type { StorageAdapter } from '../storage/localDisk.ts';
-
-function requireDb(getDb: () => AppDatabase | null): AppDatabase {
-  const db = getDb();
-  if (!db) {
-    throw new AppError(
-      503,
-      'SERVICE_UNAVAILABLE',
-      'MongoDB is not connected. Set MONGODB_URI in your environment secrets and restart the server.',
-    );
-  }
-  return db;
-}
 
 export function createUploadController(getDb: () => AppDatabase | null, storage: StorageAdapter) {
   return {
@@ -24,7 +12,7 @@ export function createUploadController(getDb: () => AppDatabase | null, storage:
           throw new AppError(400, 'VALIDATION_ERROR', 'No photo file provided.');
         }
 
-        const result = await savePhotoUpload(requireDb(getDb), storage, {
+        const result = await savePhotoUpload(requireDatabase(getDb), storage, {
           flatId: String(req.params.id),
           uploaderId: req.authUser!.id,
           buffer: req.file.buffer,
@@ -40,7 +28,7 @@ export function createUploadController(getDb: () => AppDatabase | null, storage:
     async download(req: Request, res: Response, next: NextFunction) {
       try {
         const photo = await getPhotoForMember(
-          requireDb(getDb),
+          requireDatabase(getDb),
           storage,
           String(req.params.id),
           String(req.params.uploadId),

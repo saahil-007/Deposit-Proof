@@ -11,7 +11,13 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = searchParams.get('next');
-  const safeNext = nextPath && nextPath.startsWith('/') ? nextPath : '/flats';
+  const safeNext =
+    nextPath &&
+    nextPath.startsWith('/') &&
+    !nextPath.startsWith('//') &&
+    !nextPath.startsWith('/\\')
+      ? nextPath
+      : '/flats';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

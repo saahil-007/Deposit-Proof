@@ -126,48 +126,12 @@ export async function appendEntryInTx(
   };
 }
 
-function isRetryableMongoError(err: unknown): boolean {
-  if (!(err instanceof Error)) return false;
-  const code = (err as { code?: number }).code;
-  const msg = err.message.toLowerCase();
-  const labels = (err as { errorLabels?: unknown }).errorLabels;
-  const hasTransientLabel =
-    Array.isArray(labels) && labels.includes('TransientTransactionError');
-  return (
-    code === 11000 ||
-    code === 112 ||
-    hasTransientLabel ||
-    msg.includes('write conflict') ||
-    msg.includes('e11000')
-  );
-}
-
 export async function runWithOptimisticRetry<T>(
   db: AppDatabase,
   fn: (session?: ClientSession) => Promise<T>,
   maxRetries = 3,
 ): Promise<T> {
-  let attempt = 0;
-  while (true) {
-    try {
-      return await db.runInTransaction((session) => fn(session));
-    } catch (err) {
-      if (
-        attempt < maxRetries &&
-        (isRetryableMongoError(err) ||
-          (err instanceof AppError && err.status === 409 && err.message.includes('Concurrent')))
-      ) {
-        attempt += 1;
-        const backoffMs = 15 + Math.floor(Math.random() * 25) * attempt;
-        await new Promise((r) => setTimeout(r, backoffMs));
-        continue;
-      }
-      if (isRetryableMongoError(err)) {
-        throw new AppError(409, 'CONFLICT', 'Concurrent ledger update conflict. Please retry.');
-      }
-      throw err;
-    }
-  }
+  return db.runInTransactionWithRetry(fn, maxRetries);
 }
 
 export async function getAllLedgerEntries(

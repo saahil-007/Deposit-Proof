@@ -11,7 +11,13 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = searchParams.get('next');
-  const safeNext = nextPath && nextPath.startsWith('/') ? nextPath : '/flats';
+  const safeNext =
+    nextPath &&
+    nextPath.startsWith('/') &&
+    !nextPath.startsWith('//') &&
+    !nextPath.startsWith('/\\')
+      ? nextPath
+      : '/flats';
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');

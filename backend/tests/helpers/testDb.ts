@@ -13,6 +13,7 @@ import {
   type UserDoc,
 } from '../../config/db.ts';
 import type { AppConfig } from '../../config/env.ts';
+import { AppError } from '../../lib/errors.ts';
 
 function getByPath(obj: unknown, pathStr: string): unknown {
   const parts = pathStr.split('.');
@@ -200,6 +201,29 @@ export function createMemoryMongoDatabase(): AppDatabase {
         () => undefined,
       );
       return next;
+    },
+    async runInTransactionWithRetry<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
+      let attempt = 0;
+      while (true) {
+        try {
+          return await this.runInTransaction(fn);
+        } catch (err) {
+          const code = err instanceof Error ? (err as { code?: number }).code : undefined;
+          const retryable =
+            code === 11000 ||
+            code === 112 ||
+            (err instanceof Error &&
+              err.message.toLowerCase().includes('concurrent'));
+          if (attempt < maxRetries && retryable) {
+            attempt += 1;
+            continue;
+          }
+          if (code === 11000 || code === 112) {
+            throw new AppError(409, 'CONFLICT', 'Concurrent update conflict. Please retry.');
+          }
+          throw err;
+        }
+      }
     },
     async close() {
       // no-op

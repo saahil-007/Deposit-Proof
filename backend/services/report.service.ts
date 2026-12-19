@@ -270,7 +270,7 @@ export async function generateFlatReport(
     config.receiptSecret,
   );
 
-  await db.runInTransaction(async (session) => {
+  await db.runInTransactionWithRetry(async (session) => {
     const reportDoc: ReportDoc = {
       _id: reportId,
       flatId,

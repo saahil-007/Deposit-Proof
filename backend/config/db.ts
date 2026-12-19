@@ -3,11 +3,14 @@ import {
   MongoClient,
   type ClientSession,
   type Collection,
+  type CreateIndexesOptions,
   type Db,
   type Filter,
+  type IndexSpecification,
 } from 'mongodb';
 import type { ActorRole, InspectionPhase, LedgerEntryType } from '../../shared/hashchain.ts';
 import type { FlatMemberRole, FlatStatus } from '../../shared/validators.ts';
+import { AppError } from '../lib/errors.ts';
 import type { AppConfig } from './env.ts';
 
 export interface UserDoc {
@@ -127,62 +130,55 @@ export interface AppDatabase {
   reports: DataCollection<ReportDoc>;
   storedFiles: DataCollection<StoredFileDoc>;
   runInTransaction<T>(fn: (session?: ClientSession) => Promise<T>): Promise<T>;
+  runInTransactionWithRetry<T>(
+    fn: (session?: ClientSession) => Promise<T>,
+    maxRetries?: number,
+  ): Promise<T>;
   close(): Promise<void>;
 }
 
-function wrapMongoCollection<T extends { _id: string }>(col: Collection<T>): DataCollection<T> {
-  return {
-    async findOne(filter, session) {
-      return (await col.findOne(filter, session ? { session } : undefined)) as T | null;
-    },
-    async findMany(filter, options = {}, session) {
-      let cursor = col.find(filter, session ? { session } : undefined);
-      if (options.sort) cursor = cursor.sort(options.sort);
-      if (options.skip) cursor = cursor.skip(options.skip);
-      if (options.limit) cursor = cursor.limit(options.limit);
-      return (await cursor.toArray()) as T[];
-    },
-    async insertOne(doc, session) {
-      await col.insertOne(doc as never, session ? { session } : undefined);
-    },
-    async updateOne(filter, update, session) {
-      const res = await col.updateOne(
-        filter,
-        update as never,
-        session ? { session } : undefined,
-      );
-      return {
-        matchedCount: res.matchedCount,
-        modifiedCount: res.modifiedCount,
-      };
-    },
-    async countDocuments(filter, session) {
-      return col.countDocuments(filter, session ? { session } : undefined);
-    },
-  };
+export function requireDatabase(getDb: () => AppDatabase | null): AppDatabase {
+  const db = getDb();
+  if (!db) {
+    throw new AppError(
+      503,
+      'SERVICE_UNAVAILABLE',
+      'MongoDB is not connected. Set MONGODB_URI in your environment secrets and restart the server.',
+    );
+  }
+  return db;
 }
 
-async function ensureIndexes(db: Db) {
-  await db.collection<UserDoc>('users').createIndex({ email: 1 }, { unique: true });
+export function isMongoConflictOrTransientError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { code?: number }).code;
+  const msg = err.message.toLowerCase();
+  const labels = (err as { errorLabels?: unknown }).errorLabels;
+  const hasTransientLabel =
+    Array.isArray(labels) &&
+    (labels.includes('TransientTransactionError') ||
+      labels.includes('UnknownTransactionCommitResult'));
+  return (
+    code === 11000 ||
+    code === 112 ||
+    hasTransientLabel ||
+    msg.includes('write conflict') ||
+    msg.includes('writeconflict') ||
+    msg.includes('e11000')
+  );
+}
 
-  await db.collection<FlatDoc>('flats').createIndex({ 'members.userId': 1 });
-  await db.collection<FlatDoc>('flats').createIndex({ 'invite.tokenHash': 1 }, { sparse: true });
-  await db.collection<FlatDoc>('flats').createIndex({ updatedAt: -1 });
-
-  await db
-    .collection<LedgerEntryDoc>('ledger_entries')
-    .createIndex({ flatId: 1, seq: 1 }, { unique: true });
-  await db
-    .collection<LedgerEntryDoc>('ledger_entries')
-    .createIndex({ flatId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
-  await db
-    .collection<LedgerEntryDoc>('ledger_entries')
-    .createIndex({ flatId: 1, itemId: 1, seq: 1 });
-
-  await db.collection<UploadDoc>('uploads').createIndex({ flatId: 1 });
-
-  await db.collection<ReportDoc>('reports').createIndex({ flatId: 1, createdAt: -1 });
-  await db.collection<ReportDoc>('reports').createIndex({ shareTokenHash: 1 }, { unique: true });
+export function isMongoConnectivityError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const name = err.name || '';
+  return (
+    name === 'MongoNetworkError' ||
+    name === 'MongoNetworkTimeoutError' ||
+    name === 'MongoServerSelectionError' ||
+    name === 'MongoWaitQueueTimeoutError' ||
+    name === 'MongoPoolClearedError' ||
+    name === 'MongoNotConnectedError'
+  );
 }
 
 function isUnsupportedTransactionError(err: unknown): boolean {
@@ -196,55 +192,213 @@ function isUnsupportedTransactionError(err: unknown): boolean {
   );
 }
 
+class MongoCollectionWrapper<T extends { _id: string }> implements DataCollection<T> {
+  private readonly col: Collection<T>;
+
+  constructor(col: Collection<T>) {
+    this.col = col;
+  }
+
+  async findOne(filter: Filter<T>, session?: ClientSession): Promise<T | null> {
+    return (await this.col.findOne(filter, session ? { session } : undefined)) as T | null;
+  }
+
+  async findMany(
+    filter: Filter<T>,
+    options: CollectionQueryOptions = {},
+    session?: ClientSession,
+  ): Promise<T[]> {
+    let cursor = this.col.find(filter, session ? { session } : undefined);
+    if (options.sort) cursor = cursor.sort(options.sort);
+    if (options.skip) cursor = cursor.skip(options.skip);
+    if (options.limit) cursor = cursor.limit(options.limit);
+    return (await cursor.toArray()) as T[];
+  }
+
+  async insertOne(doc: T, session?: ClientSession): Promise<void> {
+    await this.col.insertOne(doc as never, session ? { session } : undefined);
+  }
+
+  async updateOne(
+    filter: Filter<T>,
+    update: { $set?: Partial<T>; $push?: Record<string, unknown> },
+    session?: ClientSession,
+  ): Promise<{ matchedCount: number; modifiedCount: number }> {
+    const res = await this.col.updateOne(
+      filter,
+      update as never,
+      session ? { session } : undefined,
+    );
+    return {
+      matchedCount: res.matchedCount,
+      modifiedCount: res.modifiedCount,
+    };
+  }
+
+  async countDocuments(filter: Filter<T>, session?: ClientSession): Promise<number> {
+    return this.col.countDocuments(filter, session ? { session } : undefined);
+  }
+}
+
+class MongoAppDatabase implements AppDatabase {
+  private readonly client: MongoClient;
+  private transactionsSupported: boolean | null = null;
+
+  readonly users: DataCollection<UserDoc>;
+  readonly flats: DataCollection<FlatDoc>;
+  readonly ledgerEntries: DataCollection<LedgerEntryDoc>;
+  readonly uploads: DataCollection<UploadDoc>;
+  readonly reports: DataCollection<ReportDoc>;
+  readonly storedFiles: DataCollection<StoredFileDoc>;
+
+  constructor(client: MongoClient, db: Db) {
+    this.client = client;
+    this.users = new MongoCollectionWrapper(db.collection<UserDoc>('users'));
+    this.flats = new MongoCollectionWrapper(db.collection<FlatDoc>('flats'));
+    this.ledgerEntries = new MongoCollectionWrapper(db.collection<LedgerEntryDoc>('ledger_entries'));
+    this.uploads = new MongoCollectionWrapper(db.collection<UploadDoc>('uploads'));
+    this.reports = new MongoCollectionWrapper(db.collection<ReportDoc>('reports'));
+    this.storedFiles = new MongoCollectionWrapper(db.collection<StoredFileDoc>('stored_files'));
+  }
+
+  async runInTransaction<T>(fn: (session?: ClientSession) => Promise<T>): Promise<T> {
+    if (this.transactionsSupported === false) {
+      return fn(undefined);
+    }
+
+    const session = this.client.startSession();
+    try {
+      let result!: T;
+      await session.withTransaction(async () => {
+        result = await fn(session);
+      });
+      this.transactionsSupported = true;
+      return result;
+    } catch (err) {
+      if (isUnsupportedTransactionError(err)) {
+        this.transactionsSupported = false;
+        return fn(undefined);
+      }
+      throw err;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  async runInTransactionWithRetry<T>(
+    fn: (session?: ClientSession) => Promise<T>,
+    maxRetries = 3,
+  ): Promise<T> {
+    let attempt = 0;
+    while (true) {
+      try {
+        return await this.runInTransaction(fn);
+      } catch (err) {
+        const retryableAppConflict =
+          err instanceof AppError && err.status === 409 && err.message.includes('Concurrent');
+        if (attempt < maxRetries && (isMongoConflictOrTransientError(err) || retryableAppConflict)) {
+          attempt += 1;
+          const backoffMs = 20 + Math.floor(Math.random() * 30) * attempt;
+          await new Promise((resolve) => setTimeout(resolve, backoffMs));
+          continue;
+        }
+        if (isMongoConflictOrTransientError(err)) {
+          throw new AppError(409, 'CONFLICT', 'Concurrent update conflict. Please retry.');
+        }
+        throw err;
+      }
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.client.close();
+  }
+}
+
+async function createIndexSafe<T extends { _id: string }>(
+  col: Collection<T>,
+  spec: IndexSpecification,
+  options?: CreateIndexesOptions,
+) {
+  try {
+    await col.createIndex(spec, options);
+  } catch (err) {
+    const code = (err as { code?: number }).code;
+    if (code === 85 || code === 86) {
+      // Index already exists with compatible key/options on existing Atlas cluster
+      return;
+    }
+    throw err;
+  }
+}
+
+async function ensureIndexes(db: Db) {
+  await createIndexSafe(db.collection<UserDoc>('users'), { email: 1 }, { unique: true });
+
+  await createIndexSafe(db.collection<FlatDoc>('flats'), { 'members.userId': 1 });
+  await createIndexSafe(
+    db.collection<FlatDoc>('flats'),
+    { 'invite.tokenHash': 1 },
+    { sparse: true },
+  );
+  await createIndexSafe(db.collection<FlatDoc>('flats'), { updatedAt: -1 });
+
+  const ledgerCol = db.collection<LedgerEntryDoc>('ledger_entries');
+  try {
+    const existingLedgerIndexes = await ledgerCol.indexes();
+    const legacyIdemIdx = existingLedgerIndexes.find(
+      (idx) =>
+        idx.name === 'flatId_1_idempotencyKey_1' &&
+        !idx.partialFilterExpression,
+    );
+    if (legacyIdemIdx?.name) {
+      await ledgerCol.dropIndex(legacyIdemIdx.name);
+    }
+  } catch {
+    // Collection may not exist yet on a fresh cluster; createIndex will initialize it
+  }
+
+  await createIndexSafe(ledgerCol, { flatId: 1, seq: 1 }, { unique: true });
+  await createIndexSafe(
+    ledgerCol,
+    { flatId: 1, idempotencyKey: 1 },
+    { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+  );
+  await createIndexSafe(ledgerCol, {
+    flatId: 1,
+    itemId: 1,
+    seq: 1,
+  });
+
+  await createIndexSafe(db.collection<UploadDoc>('uploads'), { flatId: 1 });
+
+  await createIndexSafe(db.collection<ReportDoc>('reports'), { flatId: 1, createdAt: -1 });
+  await createIndexSafe(
+    db.collection<ReportDoc>('reports'),
+    { shareTokenHash: 1 },
+    { unique: true },
+  );
+}
+
 export async function connectMongoDatabase(config: AppConfig): Promise<AppDatabase> {
   if (!config.mongoUri) {
     throw new Error('MONGODB_URI is required to connect to MongoDB.');
   }
 
   const client = new MongoClient(config.mongoUri, {
-    serverSelectionTimeoutMS: 8000,
+    serverSelectionTimeoutMS: 10000,
+    connectTimeoutMS: 10000,
+    socketTimeoutMS: 30000,
+    maxPoolSize: 10,
+    minPoolSize: 0,
+    maxIdleTimeMS: 60000,
+    retryWrites: true,
+    retryReads: true,
   });
   await client.connect();
   const db = client.db(config.mongoDbName);
   await db.command({ ping: 1 });
   await ensureIndexes(db);
 
-  let transactionsSupported: boolean | null = null;
-
-  return {
-    users: wrapMongoCollection(db.collection<UserDoc>('users')),
-    flats: wrapMongoCollection(db.collection<FlatDoc>('flats')),
-    ledgerEntries: wrapMongoCollection(db.collection<LedgerEntryDoc>('ledger_entries')),
-    uploads: wrapMongoCollection(db.collection<UploadDoc>('uploads')),
-    reports: wrapMongoCollection(db.collection<ReportDoc>('reports')),
-    storedFiles: wrapMongoCollection(db.collection<StoredFileDoc>('stored_files')),
-
-    async runInTransaction<T>(fn: (session?: ClientSession) => Promise<T>): Promise<T> {
-      if (transactionsSupported === false) {
-        return fn(undefined);
-      }
-
-      const session = client.startSession();
-      try {
-        let result!: T;
-        await session.withTransaction(async () => {
-          result = await fn(session);
-        });
-        transactionsSupported = true;
-        return result;
-      } catch (err) {
-        if (isUnsupportedTransactionError(err)) {
-          transactionsSupported = false;
-          return fn(undefined);
-        }
-        throw err;
-      } finally {
-        await session.endSession();
-      }
-    },
-
-    async close() {
-      await client.close();
-    },
-  };
+  return new MongoAppDatabase(client, db);
 }

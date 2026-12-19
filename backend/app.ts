@@ -39,6 +39,8 @@ export function createApp(deps: {
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
       frameguard: false,
+      referrerPolicy: { policy: 'no-referrer' },
+      xContentTypeOptions: true,
     }),
   );
 

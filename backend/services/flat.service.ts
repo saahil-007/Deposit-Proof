@@ -51,22 +51,28 @@ async function hydrateFlatDto(
   viewerUserId: string,
   session?: ClientSession,
 ): Promise<FlatDto> {
-  const userIds = doc.members.map((m) => m.userId);
+  const docMembers = Array.isArray(doc.members) ? doc.members : [];
+  const docLockApprovals = {
+    moveIn: Array.isArray(doc.lockApprovals?.moveIn) ? doc.lockApprovals.moveIn : [],
+    moveOut: Array.isArray(doc.lockApprovals?.moveOut) ? doc.lockApprovals.moveOut : [],
+  };
+
+  const userIds = docMembers.map((m) => m.userId);
   const userDocs = userIds.length
     ? await db.users.findMany({ _id: { $in: userIds } }, {}, session)
     : [];
   const nameById = new Map(userDocs.map((u) => [u._id, u.name]));
 
-  const members: FlatMemberPublic[] = doc.members.map((m) => ({
+  const members: FlatMemberPublic[] = docMembers.map((m) => ({
     userId: m.userId,
     name: nameById.get(m.userId) ?? 'Member',
     role: m.role,
   }));
 
-  const myMember = doc.members.find((m) => m.userId === viewerUserId) ?? null;
+  const myMember = docMembers.find((m) => m.userId === viewerUserId) ?? null;
 
   let pendingActionsCount = 0;
-  if (doc.status === 'DRAFT' && doc.createdBy === viewerUserId && doc.members.length < 2) {
+  if (doc.status === 'DRAFT' && doc.createdBy === viewerUserId && docMembers.length < 2) {
     pendingActionsCount = 1;
   } else if (doc.status === 'MOVE_IN_OPEN' || doc.status === 'MOVE_OUT_OPEN') {
     const phaseKey = doc.status === 'MOVE_IN_OPEN' ? 'MOVE_IN' : 'MOVE_OUT';
@@ -80,7 +86,7 @@ async function hydrateFlatDto(
       }
     }
     const approvals =
-      phaseKey === 'MOVE_IN' ? doc.lockApprovals.moveIn : doc.lockApprovals.moveOut;
+      phaseKey === 'MOVE_IN' ? docLockApprovals.moveIn : docLockApprovals.moveOut;
     if (phaseState.total > 0 && phaseState.pending === 0 && !approvals.includes(viewerUserId)) {
       pendingActionsCount += 1;
     }
@@ -107,7 +113,7 @@ async function hydrateFlatDto(
           usedAt: doc.invite.usedAt,
         }
       : null,
-    lockApprovals: doc.lockApprovals,
+    lockApprovals: docLockApprovals,
     chainHead: {
       seq: doc.chainHeadSeq,
       hash: doc.chainHeadHash,
@@ -128,7 +134,7 @@ export async function createFlat(
   const now = new Date().toISOString();
   const tenancyStartDate = new Date(input.tenancyStartDate).toISOString();
 
-  await db.runInTransaction(async (session) => {
+  await db.runInTransactionWithRetry(async (session) => {
     const flatDoc: FlatDoc = {
       _id: flatId,
       title: input.title.trim(),
@@ -264,7 +270,11 @@ async function findFlatByInviteToken(
   rawToken: string,
   session?: ClientSession,
 ): Promise<{ doc: FlatDoc; invite: FlatInviteDoc }> {
-  const tokenHash = hashToken(rawToken);
+  const cleanToken = rawToken.trim();
+  if (!cleanToken) {
+    throw new AppError(404, 'NOT_FOUND', 'Invite link is invalid or has been replaced.');
+  }
+  const tokenHash = hashToken(cleanToken);
   const doc = await db.flats.findOne({ 'invite.tokenHash': tokenHash }, session);
   if (!doc || !doc.invite) {
     throw new AppError(404, 'NOT_FOUND', 'Invite link is invalid or has been replaced.');
@@ -300,8 +310,21 @@ export async function acceptFlatInvite(
   rawToken: string,
   userId: string,
 ): Promise<FlatDto> {
-  const flatId = await db.runInTransaction(async (session) => {
+  const flatId = await db.runInTransactionWithRetry(async (session) => {
     const { doc, invite } = await findFlatByInviteToken(db, rawToken, session);
+    const members = Array.isArray(doc.members) ? doc.members : [];
+
+    if (doc.createdBy === userId) {
+      throw new AppError(409, 'CONFLICT', 'You cannot accept your own invite link.');
+    }
+
+    // Idempotent retry: if this exact counterparty already joined via this invite, return the flat
+    if (
+      invite.usedAt &&
+      members.some((m) => m.userId === userId && m.role === invite.role)
+    ) {
+      return doc._id;
+    }
 
     if (invite.usedAt) {
       throw new AppError(409, 'CONFLICT', 'This invite link has already been used.');
@@ -317,15 +340,15 @@ export async function acceptFlatInvite(
       throw new AppError(409, 'CONFLICT', 'This flat is no longer accepting new members.');
     }
 
-    if (doc.members.some((m) => m.userId === userId)) {
+    if (members.some((m) => m.userId === userId)) {
       throw new AppError(409, 'CONFLICT', 'You are already a member of this flat.');
     }
-    if (doc.members.some((m) => m.role === invite.role) || doc.members.length >= 2) {
+    if (members.some((m) => m.role === invite.role) || members.length >= 2) {
       throw new AppError(409, 'CONFLICT', 'Counterparty role has already been filled.');
     }
 
     const now = new Date().toISOString();
-    const updatedMembers = [...doc.members, { userId, role: invite.role, joinedAt: now }];
+    const updatedMembers = [...members, { userId, role: invite.role, joinedAt: now }];
     const updatedInvite: FlatInviteDoc = { ...invite, usedAt: now };
 
     const updateRes = await db.flats.updateOne(

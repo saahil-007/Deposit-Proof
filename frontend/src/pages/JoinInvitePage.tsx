@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
@@ -9,11 +9,13 @@ import { useAuth } from '../context/AuthContext';
 import { formatPaiseToInr } from '../../../shared/diff';
 
 export function JoinInvitePage() {
-  const { token = '' } = useParams();
+  const { token: rawToken = '' } = useParams();
+  const token = rawToken.trim();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, isLoading: authLoading } = useAuth();
   const [accepting, setAccepting] = useState(false);
+  const acceptingRef = useRef(false);
   const [acceptError, setAcceptError] = useState('');
 
   const previewQuery = useQuery({
@@ -29,6 +31,8 @@ export function JoinInvitePage() {
   });
 
   const handleAccept = async () => {
+    if (acceptingRef.current || !token) return;
+    acceptingRef.current = true;
     setAcceptError('');
     setAccepting(true);
     try {
@@ -45,6 +49,7 @@ export function JoinInvitePage() {
         setAcceptError('Unable to accept this invite right now.');
       }
     } finally {
+      acceptingRef.current = false;
       setAccepting(false);
     }
   };

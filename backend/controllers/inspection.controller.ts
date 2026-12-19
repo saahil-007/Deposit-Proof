@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { phaseFromParam } from '../../shared/itemState.ts';
 import type { CreateEntryInput } from '../../shared/validators.ts';
-import type { AppDatabase } from '../config/db.ts';
+import { requireDatabase, type AppDatabase } from '../config/db.ts';
 import { AppError } from '../lib/errors.ts';
 import {
   appendInspectionEntry,
@@ -13,25 +13,13 @@ import {
 } from '../services/inspection.service.ts';
 import type { StorageAdapter } from '../storage/localDisk.ts';
 
-function requireDb(getDb: () => AppDatabase | null): AppDatabase {
-  const db = getDb();
-  if (!db) {
-    throw new AppError(
-      503,
-      'SERVICE_UNAVAILABLE',
-      'MongoDB is not connected. Set MONGODB_URI in your environment secrets and restart the server.',
-    );
-  }
-  return db;
-}
-
 export function createInspectionController(getDb: () => AppDatabase | null, storage: StorageAdapter) {
   return {
     async appendEntry(req: Request, res: Response, next: NextFunction) {
       try {
         const idempotencyKey = req.get('idempotency-key') || null;
         const result = await appendInspectionEntry(
-          requireDb(getDb),
+          requireDatabase(getDb),
           req.flatMembership!.flatId,
           req.authUser!.id,
           req.flatMembership!.role,
@@ -56,7 +44,7 @@ export function createInspectionController(getDb: () => AppDatabase | null, stor
         }
 
         const result = await approvePhaseLock(
-          requireDb(getDb),
+          requireDatabase(getDb),
           req.flatMembership!.flatId,
           req.authUser!.id,
           req.flatMembership!.role,
@@ -72,7 +60,7 @@ export function createInspectionController(getDb: () => AppDatabase | null, stor
     async startMoveOut(req: Request, res: Response, next: NextFunction) {
       try {
         const flat = await startMoveOutPhase(
-          requireDb(getDb),
+          requireDatabase(getDb),
           req.flatMembership!.flatId,
           req.authUser!.id,
         );
@@ -90,7 +78,7 @@ export function createInspectionController(getDb: () => AppDatabase | null, stor
         }
 
         const result = await getFlatPhaseItems(
-          requireDb(getDb),
+          requireDatabase(getDb),
           req.flatMembership!.flatId,
           phase,
         );
@@ -107,7 +95,7 @@ export function createInspectionController(getDb: () => AppDatabase | null, stor
           after: number;
         };
         const result = await listLedgerEntries(
-          requireDb(getDb),
+          requireDatabase(getDb),
           req.flatMembership!.flatId,
           query,
         );
@@ -128,7 +116,7 @@ export function createInspectionController(getDb: () => AppDatabase | null, stor
     async verify(req: Request, res: Response, next: NextFunction) {
       try {
         const verification = await verifyFlatLedger(
-          requireDb(getDb),
+          requireDatabase(getDb),
           storage,
           req.flatMembership!.flatId,
         );

@@ -238,8 +238,12 @@ export async function approvePhaseLock(
     const openStatus: FlatStatus = phase === 'MOVE_IN' ? 'MOVE_IN_OPEN' : 'MOVE_OUT_OPEN';
     const lockedStatus: FlatStatus = phase === 'MOVE_IN' ? 'MOVE_IN_LOCKED' : 'MOVE_OUT_LOCKED';
     const key = phase === 'MOVE_IN' ? 'moveIn' : 'moveOut';
+    const existingApprovals = {
+      moveIn: Array.isArray(flat.lockApprovals?.moveIn) ? flat.lockApprovals.moveIn : [],
+      moveOut: Array.isArray(flat.lockApprovals?.moveOut) ? flat.lockApprovals.moveOut : [],
+    };
 
-    if (flat.status === lockedStatus && flat.lockApprovals[key].includes(userId)) {
+    if (flat.status === lockedStatus && existingApprovals[key].includes(userId)) {
       return { lockedNow: false, alreadyApproved: true };
     }
 
@@ -271,7 +275,7 @@ export async function approvePhaseLock(
       );
     }
 
-    if (flat.lockApprovals[key].includes(userId)) {
+    if (existingApprovals[key].includes(userId)) {
       return { lockedNow: false, alreadyApproved: true };
     }
 
@@ -291,9 +295,9 @@ export async function approvePhaseLock(
       session,
     );
 
-    const updatedList = [...flat.lockApprovals[key], userId];
+    const updatedList = [...existingApprovals[key], userId];
     const updatedApprovals = {
-      ...flat.lockApprovals,
+      ...existingApprovals,
       [key]: updatedList,
     };
 
@@ -327,8 +331,8 @@ export async function approvePhaseLock(
       lockedNow = true;
     }
 
-    await db.flats.updateOne(
-      { _id: flatId },
+    const lockUpdate = await db.flats.updateOne(
+      { _id: flatId, status: openStatus },
       {
         $set: {
           status: nextStatus,
@@ -338,6 +342,10 @@ export async function approvePhaseLock(
       },
       session,
     );
+
+    if (lockUpdate.matchedCount !== 1) {
+      throw new AppError(409, 'CONFLICT', 'Concurrent phase lock modification detected.');
+    }
 
     return { lockedNow, alreadyApproved: false };
   });

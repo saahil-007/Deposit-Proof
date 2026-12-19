@@ -152,6 +152,15 @@ test('Module 1 integration (MongoDB): auth, flat creation, invite lifecycle, T-7
     assert.equal(activePreview.status, 200);
     assert.equal(activePreview.body.data.invite.inviteRole, 'landlord');
 
+    // Creator accepting their own invite is rejected with 409
+    const creatorAcceptRes = await requestJson(
+      srv.baseUrl,
+      'POST',
+      `/api/invites/${activeToken}/accept`,
+      { cookies: tenantCookies },
+    );
+    assert.equal(creatorAcceptRes.status, 409);
+
     // Accept invite as landlord -> transitions to MOVE_IN_OPEN
     const acceptRes = await requestJson(
       srv.baseUrl,
@@ -164,7 +173,18 @@ test('Module 1 integration (MongoDB): auth, flat creation, invite lifecycle, T-7
     assert.equal(acceptRes.body.data.flat.chainHead.seq, 2);
     assert.equal(acceptRes.body.data.flat.members.length, 2);
 
-    // T-16: Reusing used invite fails
+    // Idempotent retry by the joined landlord returns 200 without duplicating ledger entries
+    const retryAcceptRes = await requestJson(
+      srv.baseUrl,
+      'POST',
+      `/api/invites/${activeToken}/accept`,
+      { cookies: landlordCookies },
+    );
+    assert.equal(retryAcceptRes.status, 200);
+    assert.equal(retryAcceptRes.body.data.flat.status, 'MOVE_IN_OPEN');
+    assert.equal(retryAcceptRes.body.data.flat.chainHead.seq, 2);
+
+    // T-16: Reusing used invite as another user fails with 409
     const reuseRes = await requestJson(
       srv.baseUrl,
       'POST',
@@ -181,6 +201,122 @@ test('Module 1 integration (MongoDB): auth, flat creation, invite lifecycle, T-7
       hash: acceptRes.body.data.flat.chainHead.hash,
     });
     assert.equal(check.valid, true);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Security & resilience: WriteConflict retry/409 mapping, malformed JSON 400, route param validation, and Sec-Fetch-Site CSRF guard', async () => {
+  const srv = await startTestServer();
+  try {
+    const tReg = await requestJson(srv.baseUrl, 'POST', '/api/auth/register', {
+      body: { name: 'Tenant Sec', email: 'tenant-sec@example.com', password: 'password123' },
+    });
+    const lReg = await requestJson(srv.baseUrl, 'POST', '/api/auth/register', {
+      body: { name: 'Landlord Sec', email: 'landlord-sec@example.com', password: 'password123' },
+    });
+    assert.equal(tReg.status, 201);
+    assert.equal(lReg.status, 201);
+
+    // Malformed JSON returns 400 VALIDATION_ERROR (never 500)
+    const malformedRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"email": "bad',
+    });
+    assert.equal(malformedRes.status, 400);
+
+    // Invalid param formats return 400 VALIDATION_ERROR
+    const badFlatId = await requestJson(srv.baseUrl, 'GET', '/api/flats/bad!', {
+      cookies: tReg.cookies,
+    });
+    assert.equal(badFlatId.status, 400);
+
+    const badToken = await requestJson(srv.baseUrl, 'GET', '/api/invites/short');
+    assert.equal(badToken.status, 400);
+
+    // NoSQL operator injection in query string rejected cleanly
+    const badQuery = await requestJson(srv.baseUrl, 'GET', '/api/flats?status[$ne]=DRAFT', {
+      cookies: tReg.cookies,
+    });
+    assert.equal(badQuery.status, 400);
+
+    // Sec-Fetch-Site: cross-site on cookie-authenticated mutation is rejected with 403
+    const crossSiteRes = await fetch(`${srv.baseUrl}/api/flats`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: tReg.cookies.join('; '),
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify({
+        title: 'Cross Site Flat',
+        address: '123 Cross Site Road, Mumbai',
+        tenancyStartDate: '2026-01-15',
+        depositAmountPaise: 5000000,
+        creatorRole: 'tenant',
+      }),
+    });
+    assert.equal(crossSiteRes.status, 403);
+
+    // Create a flat & invite, then inject a transient MongoDB WriteConflict (code 112) on first attempt
+    const createFlatRes = await requestJson(srv.baseUrl, 'POST', '/api/flats', {
+      cookies: tReg.cookies,
+      body: {
+        title: 'Flat 8C, Resilience Heights',
+        address: '12 MG Road, Pune',
+        tenancyStartDate: '2026-03-01',
+        depositAmountPaise: 9000000,
+        creatorRole: 'tenant',
+      },
+    });
+    assert.equal(createFlatRes.status, 201);
+    const flatId = createFlatRes.body.data.flat.id as string;
+
+    const inv = await requestJson(srv.baseUrl, 'POST', `/api/flats/${flatId}/invite`, {
+      cookies: tReg.cookies,
+    });
+    const token = inv.body.data.invite.token as string;
+
+    const origInsert = srv.db.ledgerEntries.insertOne.bind(srv.db.ledgerEntries);
+    let failCount = 1;
+    srv.db.ledgerEntries.insertOne = async (doc, session) => {
+      if (failCount > 0) {
+        failCount -= 1;
+        const conflict = new Error('WriteConflict error: this operation conflicted with another operation.');
+        (conflict as { code?: number }).code = 112;
+        throw conflict;
+      }
+      return origInsert(doc, session);
+    };
+
+    const acceptAfterTransient = await requestJson(
+      srv.baseUrl,
+      'POST',
+      `/api/invites/${token}/accept`,
+      { cookies: lReg.cookies },
+    );
+    assert.equal(acceptAfterTransient.status, 200);
+    assert.equal(acceptAfterTransient.body.data.flat.status, 'MOVE_IN_OPEN');
+
+    // Exhausted WriteConflict returns 409 CONFLICT (never 500)
+    srv.db.ledgerEntries.insertOne = async () => {
+      const conflict = new Error('WriteConflict error: persistent conflict');
+      (conflict as { code?: number }).code = 112;
+      throw conflict;
+    };
+    const exhaustedRes = await requestJson(srv.baseUrl, 'POST', '/api/flats', {
+      cookies: tReg.cookies,
+      body: {
+        title: 'Flat 9D, Conflict Towers',
+        address: '15 MG Road, Pune',
+        tenancyStartDate: '2026-03-01',
+        depositAmountPaise: 9000000,
+        creatorRole: 'tenant',
+      },
+    });
+    assert.equal(exhaustedRes.status, 409);
+    srv.db.ledgerEntries.insertOne = origInsert;
   } finally {
     await srv.close();
   }

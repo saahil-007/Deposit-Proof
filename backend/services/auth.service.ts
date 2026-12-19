@@ -57,6 +57,8 @@ export async function registerUser(
   };
 }
 
+const DUMMY_PASSWORD_HASH = `scrypt$${'00'.repeat(16)}$${'00'.repeat(64)}`;
+
 export async function loginUser(
   db: AppDatabase,
   config: AppConfig,
@@ -66,6 +68,7 @@ export async function loginUser(
   const row = await db.users.findOne({ email });
 
   if (!row) {
+    await verifyPassword(input.password, DUMMY_PASSWORD_HASH);
     throw new AppError(401, 'UNAUTHORIZED', 'Invalid email or password.');
   }
 

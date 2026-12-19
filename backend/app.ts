@@ -15,6 +15,7 @@ import { createInspectionRouter } from './routes/inspection.routes.ts';
 import { createReportRouter } from './routes/report.routes.ts';
 import { createUploadRouter } from './routes/upload.routes.ts';
 import { LocalDiskStorage, type StorageAdapter } from './storage/localDisk.ts';
+import { MongoBlobStorage } from './storage/mongoStorage.ts';
 
 export function createApp(deps: {
   db: AppDatabase | null;
@@ -23,7 +24,12 @@ export function createApp(deps: {
 }) {
   const { config } = deps;
   const getDb = () => deps.db;
-  const storage = deps.storage ?? new LocalDiskStorage(config.uploadDir);
+  const useMongoStorage = Boolean(deps.db) && config.uploadStorage !== 'disk';
+  const storage =
+    deps.storage ??
+    (useMongoStorage && deps.db
+      ? new MongoBlobStorage(deps.db)
+      : new LocalDiskStorage(config.uploadDir));
   const app = express();
 
   app.set('trust proxy', 1);

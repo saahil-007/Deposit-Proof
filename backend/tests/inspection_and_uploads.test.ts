@@ -342,10 +342,13 @@ test('Module 2 integration (MongoDB): photos (T-5/T-12/T-13), entries, attestati
     });
     assert.equal(reassessWall.status, 201);
 
-    // T-5: Replace photo file on disk -> verify fails at exact seq
+    // T-5: Replace photo bytes in Mongo stored_files -> verify fails at exact seq
     const uploadDoc = await srv.db.uploads.findOne({ _id: photoRef.uploadId });
     assert.ok(uploadDoc);
-    await fs.writeFile(path.join(srv.uploadDir, uploadDoc.storageKey), Buffer.from('tampered-bytes'));
+    await srv.db.storedFiles.updateOne(
+      { _id: uploadDoc.storageKey },
+      { $set: { data: Buffer.from('tampered-bytes') } },
+    );
 
     const verifyTampered = await requestJson(srv.baseUrl, 'GET', `/api/flats/${flatId}/verify`, {
       cookies: tCookies,

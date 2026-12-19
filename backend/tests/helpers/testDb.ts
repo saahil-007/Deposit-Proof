@@ -8,6 +8,7 @@ import {
   type FlatDoc,
   type LedgerEntryDoc,
   type ReportDoc,
+  type StoredFileDoc,
   type UploadDoc,
   type UserDoc,
 } from '../../config/db.ts';
@@ -161,6 +162,8 @@ export function createMemoryMongoDatabase(): AppDatabase {
     }
   });
 
+  const storedFiles = createMemoryCollection<StoredFileDoc>();
+
   let txQueue = Promise.resolve();
 
   return {
@@ -169,6 +172,7 @@ export function createMemoryMongoDatabase(): AppDatabase {
     ledgerEntries,
     uploads,
     reports,
+    storedFiles,
     async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
       const run = async () => {
         const snapUsers = structuredClone(users._rows);
@@ -176,6 +180,7 @@ export function createMemoryMongoDatabase(): AppDatabase {
         const snapEntries = structuredClone(ledgerEntries._rows);
         const snapUploads = structuredClone(uploads._rows);
         const snapReports = structuredClone(reports._rows);
+        const snapFiles = structuredClone(storedFiles._rows);
         try {
           return await fn();
         } catch (err) {
@@ -184,6 +189,7 @@ export function createMemoryMongoDatabase(): AppDatabase {
           ledgerEntries._rows.splice(0, ledgerEntries._rows.length, ...snapEntries);
           uploads._rows.splice(0, uploads._rows.length, ...snapUploads);
           reports._rows.splice(0, reports._rows.length, ...snapReports);
+          storedFiles._rows.splice(0, storedFiles._rows.length, ...snapFiles);
           throw err;
         }
       };

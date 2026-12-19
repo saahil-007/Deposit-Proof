@@ -7,5 +7,8 @@ data/
 *.sqlite
 .DS_Store
 *.log
+*.tsbuildinfo
+.vite/
+.playwright-cli/
 .env*
 !.env.example

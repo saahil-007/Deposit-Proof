@@ -13,6 +13,7 @@ import {
 import { generateFlatReport } from '../services/report.service.ts';
 import { savePhotoUpload } from '../services/upload.service.ts';
 import { LocalDiskStorage } from '../storage/localDisk.ts';
+import { MongoBlobStorage } from '../storage/mongoStorage.ts';
 
 const FALLBACK_PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -44,7 +45,10 @@ async function main() {
   }
 
   const db = await connectMongoDatabase(config);
-  const storage = new LocalDiskStorage(config.uploadDir);
+  const storage =
+    config.uploadStorage === 'disk'
+      ? new LocalDiskStorage(config.uploadDir)
+      : new MongoBlobStorage(db);
 
   try {
     const existingFlat = await db.flats.findOne({ title: 'Flat 12B, Sea View Residency' });

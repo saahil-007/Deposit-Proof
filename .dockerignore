@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+.git
+.github
+.playwright-cli
+.vite
+.env
+.env.*
+!.env.example
+*.log
+*.db
+*.sqlite
+.DS_Store

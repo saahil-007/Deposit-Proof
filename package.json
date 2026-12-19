@@ -1,8 +1,13 @@
 {
-  "name": "react-example",
+  "name": "deposit-proof",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Tamper-evident two-party move-in and move-out flat condition ledger.",
+  "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "dev": "tsx backend/server.ts",
     "build": "vite build",

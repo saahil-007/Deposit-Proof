@@ -1,4 +1,11 @@
-import { MongoClient, type ClientSession, type Collection, type Db, type Filter } from 'mongodb';
+import {
+  Binary,
+  MongoClient,
+  type ClientSession,
+  type Collection,
+  type Db,
+  type Filter,
+} from 'mongodb';
 import type { ActorRole, InspectionPhase, LedgerEntryType } from '../../shared/hashchain.ts';
 import type { FlatMemberRole, FlatStatus } from '../../shared/validators.ts';
 import type { AppConfig } from './env.ts';
@@ -88,6 +95,12 @@ export interface ReportDoc {
   createdAt: string;
 }
 
+export interface StoredFileDoc {
+  _id: string;
+  data: Binary | Buffer | Uint8Array;
+  createdAt: string;
+}
+
 export interface CollectionQueryOptions {
   sort?: Record<string, 1 | -1>;
   skip?: number;
@@ -112,6 +125,7 @@ export interface AppDatabase {
   ledgerEntries: DataCollection<LedgerEntryDoc>;
   uploads: DataCollection<UploadDoc>;
   reports: DataCollection<ReportDoc>;
+  storedFiles: DataCollection<StoredFileDoc>;
   runInTransaction<T>(fn: (session?: ClientSession) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
@@ -203,6 +217,7 @@ export async function connectMongoDatabase(config: AppConfig): Promise<AppDataba
     ledgerEntries: wrapMongoCollection(db.collection<LedgerEntryDoc>('ledger_entries')),
     uploads: wrapMongoCollection(db.collection<UploadDoc>('uploads')),
     reports: wrapMongoCollection(db.collection<ReportDoc>('reports')),
+    storedFiles: wrapMongoCollection(db.collection<StoredFileDoc>('stored_files')),
 
     async runInTransaction<T>(fn: (session?: ClientSession) => Promise<T>): Promise<T> {
       if (transactionsSupported === false) {

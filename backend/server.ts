@@ -50,7 +50,7 @@ async function main() {
     console.log(
       JSON.stringify({
         level: 'info',
-        message: 'Deposit Proof server listening',
+        message: 'MoveInSaathi server listening',
         port: config.port,
         mode: config.nodeEnv,
       }),

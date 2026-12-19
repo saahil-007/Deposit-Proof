@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Lock, Plus, ShieldCheck } from 'lucide-react';
 import {
   ApiClientError,
   apiFetch,
+  type FlatDiffResponseDto,
   type FlatDto,
   type PhaseItemsResponseDto,
   type UploadedPhotoDto,
 } from '../api/client';
+import { AnalyticsConclusionPanel } from '../components/AnalyticsConclusionPanel';
 import { ConditionRating } from '../components/ConditionRating';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ItemCard } from '../components/ItemCard';
@@ -17,7 +19,13 @@ import { SiteFooter } from '../components/SiteFooter';
 import { SiteHeader } from '../components/SiteHeader';
 import { FlatStatusChip } from '../components/StatusChip';
 import { useAuth } from '../context/AuthContext';
-import { CONDITION_LABELS, type ConditionScore } from '../../../shared/diff';
+import {
+  CONDITION_LABELS,
+  computeInspectionAnalytics,
+  diffPhases,
+  type ConditionScore,
+} from '../../../shared/diff';
+import { EVIDENCE_FIXTURES, type EvidencePoolImage } from '../../../shared/evidencePool';
 import { phaseFromParam, type DerivedItemState } from '../../../shared/itemState';
 
 const ROOM_PRESETS = ['Living Room', 'Kitchen', 'Bedroom', 'Bathroom', 'Balcony', 'Entry & Doors'];
@@ -51,6 +59,7 @@ export function InspectionPage() {
   const [condition, setCondition] = useState<ConditionScore>(4);
   const [notes, setNotes] = useState('');
   const [photos, setPhotos] = useState<UploadedPhotoDto[]>([]);
+  const [autoApplySample, setAutoApplySample] = useState(true);
   const [draftIdempotencyKey, setDraftIdempotencyKey] = useState(() => makeUuid());
   const [formError, setFormError] = useState('');
   const [submittingForm, setSubmittingForm] = useState(false);
@@ -81,10 +90,29 @@ export function InspectionPage() {
     enabled: id.length > 0,
   });
 
+  const diffQuery = useQuery({
+    queryKey: ['flats', 'diff', id],
+    queryFn: async () => {
+      const res = await apiFetch<FlatDiffResponseDto>(`/api/flats/${encodeURIComponent(id)}/diff`);
+      return res.data;
+    },
+    enabled: id.length > 0 && phaseEnum === 'MOVE_OUT',
+  });
+
   const flat = flatQuery.data;
   const phaseData = itemsQuery.data;
   const items = phaseData?.items ?? [];
   const unassessedMoveInItems = phaseData?.unassessedMoveInItems ?? [];
+
+  const liveAnalytics = useMemo(() => {
+    if (!flat) return null;
+    if (phaseEnum === 'MOVE_IN') {
+      return computeInspectionAnalytics(diffPhases(items, []), flat.depositAmountPaise, {
+        mode: 'MOVE_IN_PREVIEW',
+      });
+    }
+    return diffQuery.data?.analytics ?? null;
+  }, [flat, phaseEnum, items, diffQuery.data]);
 
   const phaseOpen =
     (phaseEnum === 'MOVE_IN' && flat?.status === 'MOVE_IN_OPEN') ||
@@ -119,6 +147,7 @@ export function InspectionPage() {
     setCondition(4);
     setNotes('');
     setPhotos([]);
+    setAutoApplySample(true);
     setDraftIdempotencyKey(makeUuid());
     setFormError('');
     setFormOpen(true);
@@ -131,10 +160,11 @@ export function InspectionPage() {
     setCondition(item.condition);
     setNotes(item.notes);
     setPhotos(item.photos);
+    setAutoApplySample(true);
     setDraftIdempotencyKey(makeUuid());
     setFormError('');
     setFormOpen(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0 });
   };
 
   const openReassessMoveOutForm = (moveInItem: DerivedItemState) => {
@@ -144,10 +174,23 @@ export function InspectionPage() {
     setCondition(moveInItem.condition);
     setNotes('');
     setPhotos([]);
+    setAutoApplySample(true);
     setDraftIdempotencyKey(makeUuid());
     setFormError('');
     setFormOpen(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleSelectPoolSample = (sample: EvidencePoolImage) => {
+    if (!autoApplySample) return;
+    if (phaseEnum === 'MOVE_IN' && !editingTarget?.itemId) {
+      if (!label.trim() || EVIDENCE_FIXTURES.some((f) => f.defaultLabel === label.trim())) {
+        setRoom(sample.room);
+        setLabel(sample.defaultLabel);
+      }
+    }
+    setCondition(sample.suggestedCondition);
+    setNotes(sample.suggestedNotes);
   };
 
   const handleItemSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -179,10 +222,25 @@ export function InspectionPage() {
         }),
       });
 
+      const submittedItemId = editingTarget?.itemId;
+      if (phaseEnum === 'MOVE_OUT' && submittedItemId) {
+        const cacheKey = ['flats', 'items', id, phaseSlug] as const;
+        const previous = queryClient.getQueryData<PhaseItemsResponseDto>(cacheKey);
+        if (previous) {
+          queryClient.setQueryData<PhaseItemsResponseDto>(cacheKey, {
+            ...previous,
+            unassessedMoveInItems: (previous.unassessedMoveInItems ?? []).filter(
+              (m) => m.itemId !== submittedItemId,
+            ),
+          });
+        }
+      }
+
       setFormOpen(false);
       setEditingTarget(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['flats', 'items', id, phaseSlug] }),
+        queryClient.invalidateQueries({ queryKey: ['flats', 'diff', id] }),
         queryClient.invalidateQueries({ queryKey: ['flats', 'detail', id] }),
         queryClient.invalidateQueries({ queryKey: ['flats', 'list'] }),
       ]);
@@ -229,6 +287,7 @@ export function InspectionPage() {
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: cacheKey }),
+        queryClient.invalidateQueries({ queryKey: ['flats', 'diff', id] }),
         queryClient.invalidateQueries({ queryKey: ['flats', 'detail', id] }),
       ]);
     } catch (err) {
@@ -258,6 +317,7 @@ export function InspectionPage() {
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['flats', 'items', id, phaseSlug] }),
+        queryClient.invalidateQueries({ queryKey: ['flats', 'diff', id] }),
         queryClient.invalidateQueries({ queryKey: ['flats', 'detail', id] }),
       ]);
     } catch (err) {
@@ -278,6 +338,7 @@ export function InspectionPage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['flats', 'detail', id] }),
         queryClient.invalidateQueries({ queryKey: ['flats', 'items', id, phaseSlug] }),
+        queryClient.invalidateQueries({ queryKey: ['flats', 'diff', id] }),
         queryClient.invalidateQueries({ queryKey: ['flats', 'list'] }),
       ]);
     } catch (err) {
@@ -297,6 +358,7 @@ export function InspectionPage() {
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['flats', 'detail', id] }),
+        queryClient.invalidateQueries({ queryKey: ['flats', 'diff', id] }),
         queryClient.invalidateQueries({ queryKey: ['flats', 'list'] }),
       ]);
       navigate(`/flats/${id}/inspection/move-out`);
@@ -306,6 +368,10 @@ export function InspectionPage() {
       setStartingMoveOut(false);
     }
   };
+
+  const baselineDelta = editingTarget?.moveInBaseline
+    ? condition - editingTarget.moveInBaseline.condition
+    : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#1A2233]">
@@ -324,7 +390,7 @@ export function InspectionPage() {
           <div className="flex items-center gap-2">
             <Link
               to={`/flats/${id}/inspection/move-in`}
-              className={`rounded-[6px] border px-3 py-1.5 text-xs font-medium no-underline ${
+              className={`rounded-[6px] border px-3 py-1.5 text-xs font-medium no-underline whitespace-nowrap shrink-0 ${
                 phaseEnum === 'MOVE_IN'
                   ? 'border-[#1F4E79] bg-[#EEF4FA] text-[#1F4E79]'
                   : 'border-[#D8DEE8] bg-[#FFFFFF] text-[#5B6677] hover:text-[#1A2233]'
@@ -334,7 +400,7 @@ export function InspectionPage() {
             </Link>
             <Link
               to={`/flats/${id}/inspection/move-out`}
-              className={`rounded-[6px] border px-3 py-1.5 text-xs font-medium no-underline ${
+              className={`rounded-[6px] border px-3 py-1.5 text-xs font-medium no-underline whitespace-nowrap shrink-0 ${
                 phaseEnum === 'MOVE_OUT'
                   ? 'border-[#1F4E79] bg-[#EEF4FA] text-[#1F4E79]'
                   : 'border-[#D8DEE8] bg-[#FFFFFF] text-[#5B6677] hover:text-[#1A2233]'
@@ -344,7 +410,7 @@ export function InspectionPage() {
             </Link>
             <Link
               to={`/flats/${id}/ledger`}
-              className="inline-flex items-center gap-1 rounded-[6px] border border-[#D8DEE8] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1A2233] no-underline hover:bg-[#F5F7FA]"
+              className="inline-flex items-center gap-1 rounded-[6px] border border-[#D8DEE8] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1A2233] no-underline hover:bg-[#F5F7FA] whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-[#1F4E79]" aria-hidden="true" />
               <span>Ledger</span>
@@ -372,8 +438,8 @@ export function InspectionPage() {
                   </h1>
                   <p className="mt-1 text-sm text-[#5B6677]">
                     {phaseEnum === 'MOVE_IN'
-                      ? 'Record each room fixture with photos. Both parties must review every item before locking.'
-                      : 'Re-assess items documented at move-in. New items cannot be added during move-out.'}
+                      ? 'Record each room fixture with photos from the 72-image pool or camera. Every rating & photo updates your live baseline.'
+                      : 'Re-assess move-in fixtures with matching after photos. Every change cascades into the live diff score & settlement conclusion.'}
                   </p>
                 </div>
                 <FlatStatusChip status={flat.status} />
@@ -386,7 +452,7 @@ export function InspectionPage() {
                   </span>
                   <span>{progressPct}%</span>
                 </div>
-                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#F5F7FA] border border-[#D8DEE8]">
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full border border-[#D8DEE8] bg-[#F5F7FA]">
                   <div
                     className="h-full bg-[#1B7F4C] transition-[width] duration-300"
                     style={{ width: `${progressPct}%` }}
@@ -395,7 +461,7 @@ export function InspectionPage() {
               </div>
 
               {phaseOpen && phaseEnum === 'MOVE_IN' && !formOpen && (
-                <div className="mt-5 pt-4 border-t border-[#D8DEE8] flex flex-wrap items-center justify-between gap-3">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#D8DEE8] pt-4">
                   <button
                     type="button"
                     onClick={openNewMoveInForm}
@@ -405,7 +471,7 @@ export function InspectionPage() {
                     <span>Add room item</span>
                   </button>
                   <span className="text-xs text-[#5B6677]">
-                    Corrections append a superseding entry without deleting history.
+                    Pick any of the 30+ real room photos or 7 after-variants to test scenarios.
                   </span>
                 </div>
               )}
@@ -438,6 +504,15 @@ export function InspectionPage() {
               )}
             </section>
 
+            {/* Live Cascading Score, Impact & Conclusion Panel */}
+            {liveAnalytics && (
+              <AnalyticsConclusionPanel
+                analytics={liveAnalytics}
+                depositAmountPaise={flat.depositAmountPaise}
+                titlePrefix={phaseEnum === 'MOVE_IN' ? 'Live baseline score' : 'Live handover projection'}
+              />
+            )}
+
             {actionError && (
               <div
                 role="alert"
@@ -468,13 +543,34 @@ export function InspectionPage() {
                 </div>
 
                 {editingTarget?.moveInBaseline && (
-                  <div className="mt-3 rounded-[6px] border border-[#D8DEE8] bg-[#F5F7FA] p-3 text-xs text-[#5B6677]">
-                    <span className="font-semibold text-[#1A2233]">Move-in baseline: </span>
-                    {CONDITION_LABELS[editingTarget.moveInBaseline.condition]} (
-                    {editingTarget.moveInBaseline.condition}/5)
-                    {editingTarget.moveInBaseline.notes
-                      ? ` — "${editingTarget.moveInBaseline.notes}"`
-                      : ''}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#D8DEE8] bg-[#F5F7FA] p-3 text-xs text-[#5B6677]">
+                    <div>
+                      <span className="font-semibold text-[#1A2233]">Move-in baseline: </span>
+                      {CONDITION_LABELS[editingTarget.moveInBaseline.condition]} (
+                      {editingTarget.moveInBaseline.condition}/5)
+                      {editingTarget.moveInBaseline.notes
+                        ? ` — "${editingTarget.moveInBaseline.notes}"`
+                        : ''}
+                    </div>
+                    {baselineDelta !== null && (
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          baselineDelta < 0
+                            ? 'text-[#B3261E]'
+                            : baselineDelta > 0
+                              ? 'text-[#1B7F4C]'
+                              : 'text-[#1A2233]'
+                        }`}
+                      >
+                        Selected delta: {baselineDelta > 0 ? `+${baselineDelta}` : baselineDelta} (
+                        {baselineDelta < 0
+                          ? 'Degraded'
+                          : baselineDelta > 0
+                            ? 'Improved'
+                            : 'Unchanged'}
+                        )
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -488,6 +584,33 @@ export function InspectionPage() {
                 )}
 
                 <form onSubmit={handleItemSubmit} className="mt-5 space-y-5">
+                  {phaseEnum === 'MOVE_IN' && !editingTarget?.itemId && (
+                    <div>
+                      <div className="mb-2 text-xs font-medium text-[#5B6677]">
+                        Quick fixture preset (optional)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {EVIDENCE_FIXTURES.map((fix) => (
+                          <button
+                            key={fix.key}
+                            type="button"
+                            onClick={() => {
+                              setRoom(fix.room);
+                              setLabel(fix.defaultLabel);
+                            }}
+                            className={`min-h-[32px] rounded-[6px] border px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 ${
+                              room === fix.room && label === fix.defaultLabel
+                                ? 'border-[#1F4E79] bg-[#EEF4FA] text-[#1F4E79]'
+                                : 'border-[#D8DEE8] bg-[#F5F7FA] text-[#1A2233] hover:border-[#1F4E79]'
+                            }`}
+                          >
+                            {fix.room}: {fix.shortTitle}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label htmlFor="item-room" className="block text-sm font-medium text-[#1A2233]">
@@ -547,7 +670,18 @@ export function InspectionPage() {
                     />
                   </div>
 
-                  <PhotoPicker flatId={id} photos={photos} onChange={setPhotos} />
+                  <PhotoPicker
+                    key={`${phaseEnum}-${editingTarget?.itemId ?? 'new'}-${editingTarget?.supersedesSeq ?? 0}`}
+                    flatId={id}
+                    photos={photos}
+                    onChange={setPhotos}
+                    phase={phaseEnum}
+                    room={room}
+                    label={label}
+                    autoApplySample={autoApplySample}
+                    onToggleAutoApply={setAutoApplySample}
+                    onSelectSample={handleSelectPoolSample}
+                  />
 
                   <div className="flex justify-end gap-3 border-t border-[#D8DEE8] pt-4">
                     <button
@@ -586,14 +720,17 @@ export function InspectionPage() {
                           {mItem.room}
                         </div>
                         <div className="text-sm font-semibold text-[#1A2233]">{mItem.label}</div>
-                        <div className="text-xs text-[#5B6677]">
-                          Move-in: {CONDITION_LABELS[mItem.condition]} ({mItem.condition}/5)
+                        <div className="text-xs text-[#5B6677] tabular-nums">
+                          Move-in: {CONDITION_LABELS[mItem.condition]} ({mItem.condition}/5) ·{' '}
+                          {mItem.photos.length} photo{mItem.photos.length === 1 ? '' : 's'}
                         </div>
                       </div>
                       <button
                         type="button"
+                        disabled={submittingForm}
+                        aria-label={`Re-assess ${mItem.label}`}
                         onClick={() => openReassessMoveOutForm(mItem)}
-                        className="inline-flex min-h-[38px] items-center justify-center rounded-[6px] bg-[#1F4E79] px-3.5 py-1.5 text-xs font-medium text-[#FFFFFF] hover:bg-[#173B5C] whitespace-nowrap shrink-0"
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-[6px] bg-[#1F4E79] px-3.5 py-1.5 text-xs font-medium text-[#FFFFFF] hover:bg-[#173B5C] disabled:opacity-50 whitespace-nowrap shrink-0"
                       >
                         Re-assess
                       </button>
@@ -615,7 +752,7 @@ export function InspectionPage() {
                       key={tab}
                       type="button"
                       onClick={() => setFilterStatus(tab)}
-                      className={`min-h-[34px] rounded-[6px] border px-3 py-1 text-xs font-medium ${
+                      className={`min-h-[34px] rounded-[6px] border px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 ${
                         filterStatus === tab
                           ? 'border-[#1F4E79] bg-[#EEF4FA] text-[#1F4E79]'
                           : 'border-[#D8DEE8] bg-[#FFFFFF] text-[#5B6677] hover:text-[#1A2233]'
@@ -692,7 +829,12 @@ export function InspectionPage() {
 
                   <button
                     type="button"
-                    disabled={totalCount === 0 || (phaseData?.pending ?? 0) > 0 || iApprovedLock}
+                    disabled={
+                      totalCount === 0 ||
+                      (phaseData?.pending ?? 0) > 0 ||
+                      iApprovedLock ||
+                      attestingSeq !== null
+                    }
                     onClick={() => setLockDialogOpen(true)}
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[6px] bg-[#1F4E79] px-5 py-2.5 text-sm font-medium text-[#FFFFFF] hover:bg-[#173B5C] disabled:opacity-50 whitespace-nowrap shrink-0"
                   >

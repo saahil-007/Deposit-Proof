@@ -33,6 +33,7 @@ export function ItemCard({
   const canReview = phaseOpen && !isAuthor && item.attestation === 'PENDING';
   const canCorrect = phaseOpen && isAuthor && item.attestation === 'DISPUTED';
   const isBusy = attestingSeq === item.seq;
+  const isAnyAttesting = attestingSeq !== null;
 
   const handleDisputeSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -129,7 +130,8 @@ export function ItemCard({
             <>
               <button
                 type="button"
-                disabled={isBusy}
+                aria-label={`Attest ${item.label}`}
+                disabled={isAnyAttesting}
                 onClick={() => onAttest(item)}
                 className="inline-flex min-h-[38px] items-center justify-center rounded-[6px] bg-[#1B7F4C] px-3.5 py-1.5 text-xs font-medium text-[#FFFFFF] hover:bg-[#15653C] disabled:opacity-60"
               >
@@ -137,7 +139,8 @@ export function ItemCard({
               </button>
               <button
                 type="button"
-                disabled={isBusy}
+                aria-label={`Dispute ${item.label}`}
+                disabled={isAnyAttesting}
                 onClick={() => setDisputeOpen(true)}
                 className="inline-flex min-h-[38px] items-center justify-center rounded-[6px] border border-[#B3261E]/40 bg-[#FFFFFF] px-3.5 py-1.5 text-xs font-medium text-[#B3261E] hover:bg-[#FDF2F2] disabled:opacity-60"
               >
@@ -149,6 +152,7 @@ export function ItemCard({
           {canCorrect && (
             <button
               type="button"
+              aria-label={`Append correction for ${item.label}`}
               onClick={() => onCorrect(item)}
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] bg-[#1F4E79] px-3.5 py-1.5 text-xs font-medium text-[#FFFFFF] hover:bg-[#173B5C]"
             >

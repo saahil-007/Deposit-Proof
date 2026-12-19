@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { ApiClientError, apiFetch, type PublicVerifyResponseDto } from '../api/client';
+import { AnalyticsConclusionPanel } from '../components/AnalyticsConclusionPanel';
 import { DiffTable } from '../components/DiffTable';
 import { SiteFooter } from '../components/SiteFooter';
 import { SiteHeader } from '../components/SiteHeader';
@@ -156,6 +157,12 @@ export function PublicVerifyPage() {
                 </div>
               </section>
 
+              <AnalyticsConclusionPanel
+                analytics={report.analytics}
+                depositAmountPaise={report.depositAmountPaise}
+                titlePrefix="Verified public conclusion"
+              />
+
               <section aria-label="Condition diff summary" className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 {[
                   { label: 'Total items', value: report.summary.total, tone: 'text-[#1A2233]' },
@@ -179,7 +186,7 @@ export function PublicVerifyPage() {
               <DiffTable rows={report.diff} />
 
               <p className="rounded-[6px] border border-[#D8DEE8] bg-[#FFFFFF] px-4 py-3 text-xs text-[#5B6677]">
-                Disclaimer: Deposit Proof is an evidence aid for documenting rental flat condition.
+                Disclaimer: MoveInSaathi is an evidence aid for documenting rental flat condition.
                 It is not a legal instrument, escrow service, or substitute for legal advice.
               </p>
             </div>

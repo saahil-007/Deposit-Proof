@@ -229,6 +229,12 @@ test('Module 3 (MongoDB): diff calculation, PDF & share link generation, zero-PI
     assert.equal(diffRes.body.data.summary.degraded, 1);
     assert.equal(diffRes.body.data.summary.unchanged, 1);
     assert.equal(diffRes.body.data.summary.disputedCount, 1);
+    assert.equal(diffRes.body.data.analytics.outcomeTier, 'DISPUTED_REVIEW_REQUIRED');
+    assert.equal(diffRes.body.data.analytics.moveInScorePct, 70);
+    assert.equal(diffRes.body.data.analytics.moveOutScorePct, 50);
+    assert.equal(diffRes.body.data.analytics.consensusScorePct, 50);
+    assert.ok(diffRes.body.data.analytics.estimatedHoldbackPaise > 0);
+    assert.ok(diffRes.body.data.analytics.conclusionSummary.includes('Move-out condition stands at 50%'));
 
     const genRes = await requestJson(srv.baseUrl, 'POST', `/api/flats/${flatId}/report`, {
       cookies: tenantReg.cookies,

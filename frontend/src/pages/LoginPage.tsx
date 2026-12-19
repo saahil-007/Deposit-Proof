@@ -128,7 +128,7 @@ export function LoginPage() {
           </form>
 
           <p className="mt-6 border-t border-[#D8DEE8] pt-4 text-center text-sm text-[#5B6677]">
-            New to Deposit Proof?{' '}
+            New to MoveInSaathi?{' '}
             <Link
               to={nextPath ? `/register?next=${encodeURIComponent(nextPath)}` : '/register'}
               className="font-medium text-[#1F4E79] underline underline-offset-2 hover:text-[#173B5C]"

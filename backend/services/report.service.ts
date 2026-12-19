@@ -1,8 +1,14 @@
 import crypto from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import { diffPhases, CONDITION_LABELS, type ItemDiffRow } from '../../shared/diff.ts';
-import { buildAllPhaseItemStates } from '../../shared/itemState.ts';
+import {
+  computeInspectionAnalytics,
+  diffPhases,
+  CONDITION_LABELS,
+  type InspectionAnalytics,
+  type ItemDiffRow,
+} from '../../shared/diff.ts';
+import { buildAllPhaseItemStates, type PhotoReference } from '../../shared/itemState.ts';
 import {
   SAMPLE_LEDGER_CHAIN,
   SAMPLE_MOVE_IN_ITEMS,
@@ -63,12 +69,26 @@ export async function getFlatDiff(db: AppDatabase, flatId: string) {
   const entries = await getAllLedgerEntries(db, flatId);
   const phases = buildAllPhaseItemStates(entries);
   const rows = diffPhases(phases.MOVE_IN.items, phases.MOVE_OUT.items);
+  const analytics = computeInspectionAnalytics(rows, flat.depositAmountPaise, {
+    mode: 'MOVE_OUT_DIFF',
+  });
+
+  const moveOutByItem = new Map(phases.MOVE_OUT.items.map((it) => [it.itemId, it]));
+  const photosByItemId: Record<string, { moveIn: PhotoReference[]; moveOut: PhotoReference[] }> = {};
+  for (const item of phases.MOVE_IN.items) {
+    photosByItemId[item.itemId] = {
+      moveIn: item.photos,
+      moveOut: moveOutByItem.get(item.itemId)?.photos ?? [],
+    };
+  }
 
   return {
     flatId: flat._id,
     status: flat.status,
     rows,
     summary: summarizeDiffRows(rows),
+    analytics,
+    photosByItemId,
   };
 }
 
@@ -76,6 +96,7 @@ async function buildReportPdfBuffer(params: {
   flat: FlatDoc;
   members: Array<{ name: string; role: string }>;
   rows: ItemDiffRow[];
+  analytics: InspectionAnalytics;
   headSeq: number;
   headHash: string;
   generatedAt: string;
@@ -95,7 +116,7 @@ async function buildReportPdfBuffer(params: {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    doc.fontSize(18).fillColor('#1A2233').text('Deposit Proof — Flat Condition & Diff Report');
+    doc.fontSize(18).fillColor('#1A2233').text('MoveInSaathi — Flat Condition & Diff Report');
     doc.moveDown(0.3);
     doc
       .fontSize(10)
@@ -134,11 +155,31 @@ async function buildReportPdfBuffer(params: {
 
     doc.y = Math.max(doc.y, topY + 130);
     doc.moveDown(0.8);
+    doc.fontSize(9).fillColor('#1F4E79').text(`Verification URL: ${params.verifyUrl}`, { link: params.verifyUrl });
+    doc.moveDown(0.9);
+
+    const a = params.analytics;
+    const pdfSummary = a.conclusionSummary.replace(/₹/g, 'INR ');
+    doc.fontSize(12).fillColor('#1A2233').text('Inspection Scores & Handover Conclusion');
+    doc.moveDown(0.3);
     doc
-      .fontSize(9)
+      .fontSize(10)
       .fillColor('#1F4E79')
-      .text(`Verification URL: ${params.verifyUrl}`, { link: params.verifyUrl });
-    doc.moveDown(1);
+      .text(`Result: ${a.outcomeLabel} (Overall Score ${a.overallScorePct}%)`);
+    doc
+      .fontSize(9.5)
+      .fillColor('#1A2233')
+      .text(
+        `Move-In Score: ${a.moveInScorePct}%  |  Move-Out Score: ${
+          a.moveOutScorePct !== null ? `${a.moveOutScorePct}%` : 'N/A'
+        }  |  Consensus: ${a.consensusScorePct}%  |  Photo Coverage: ${a.evidenceCoveragePct}%`,
+      );
+    doc.text(
+      `Condition-Based Estimate: Refund ${formatInrAscii(a.estimatedRefundPaise)}  |  Under Review ${formatInrAscii(a.estimatedHoldbackPaise)} (${a.suggestedHoldbackPct}%)`,
+    );
+    doc.fontSize(9.5).fillColor('#5B6677').text(pdfSummary);
+    doc.text(`Recommended Next Step: ${a.recommendedAction}`);
+    doc.moveDown(0.9);
 
     doc.fontSize(12).fillColor('#1A2233').text('Move-in vs. Move-out Condition Diff');
     doc.moveDown(0.5);
@@ -190,7 +231,7 @@ async function buildReportPdfBuffer(params: {
       .fontSize(8.5)
       .fillColor('#5B6677')
       .text(
-        'Disclaimer: Deposit Proof is an evidence aid for documenting rental flat condition. It is not a legal instrument, escrow service, or substitute for legal advice.',
+        'Disclaimer: MoveInSaathi is an evidence aid for documenting rental flat condition. It is not a legal instrument, escrow service, or substitute for legal advice.',
       );
 
     doc.end();
@@ -248,6 +289,7 @@ export async function generateFlatReport(
     flat,
     members,
     rows: diff.rows,
+    analytics: diff.analytics,
     headSeq: verification.headSeq,
     headHash: verification.headHash,
     generatedAt,
@@ -339,7 +381,7 @@ export async function getLatestReportPdfBuffer(
   const buffer = await storage.get(row.pdfStorageKey);
   return {
     buffer,
-    filename: `deposit-proof-${flatId.slice(0, 8)}.pdf`,
+    filename: `moveinsaathi-${flatId.slice(0, 8)}.pdf`,
     pdfSha256: row.pdfSha256,
   };
 }
@@ -376,6 +418,11 @@ export async function getPublicVerifyReport(
   if (rawShareToken === SAMPLE_PUBLIC_REPORT.shareToken) {
     const sampleHead = SAMPLE_LEDGER_CHAIN[SAMPLE_LEDGER_CHAIN.length - 1];
     const sampleDiff = diffPhases(SAMPLE_MOVE_IN_ITEMS, SAMPLE_MOVE_OUT_ITEMS);
+    const sampleAnalytics = computeInspectionAnalytics(
+      sampleDiff,
+      SAMPLE_PUBLIC_REPORT.depositAmountPaise,
+      { mode: 'MOVE_OUT_DIFF' },
+    );
 
     return {
       isSample: true,
@@ -400,6 +447,7 @@ export async function getPublicVerifyReport(
       },
       receiptValid: true,
       summary: summarizeDiffRows(sampleDiff),
+      analytics: sampleAnalytics,
       diff: sampleDiff,
     };
   }
@@ -444,6 +492,7 @@ export async function getPublicVerifyReport(
       notes: row.moveIn.notes,
       attestation: row.moveIn.attestation,
       disputeComment: row.moveIn.disputeComment,
+      photosCount: row.moveIn.photosCount ?? 0,
       seq: row.moveIn.seq,
     },
     moveOut: row.moveOut
@@ -455,6 +504,7 @@ export async function getPublicVerifyReport(
           notes: row.moveOut.notes,
           attestation: row.moveOut.attestation,
           disputeComment: row.moveOut.disputeComment,
+          photosCount: row.moveOut.photosCount ?? 0,
           seq: row.moveOut.seq,
         }
       : null,
@@ -488,6 +538,7 @@ export async function getPublicVerifyReport(
     verification,
     receiptValid,
     summary: diff.summary,
+    analytics: diff.analytics,
     diff: sanitizedDiff,
   };
 }

@@ -1,5 +1,7 @@
-import { ArrowDownRight, ArrowUpRight, HelpCircle, Minus } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, HelpCircle, Minus, X } from 'lucide-react';
 import { CONDITION_LABELS, type DiffStatus, type ItemDiffRow } from '../../../shared/diff';
+import type { PhotoReference } from '../../../shared/itemState';
 import { StatusIndicator } from './StatusIndicator';
 
 function ChangeLabel({ status, delta }: { status: DiffStatus; delta: number | null }) {
@@ -35,7 +37,72 @@ function ChangeLabel({ status, delta }: { status: DiffStatus; delta: number | nu
   }
 }
 
-export function DiffTable({ rows }: { rows: ItemDiffRow[] }) {
+function PhotoThumbnails({
+  flatId,
+  photos,
+  fallbackCount,
+  labelPrefix,
+  onPreview,
+}: {
+  flatId?: string;
+  photos?: PhotoReference[];
+  fallbackCount?: number;
+  labelPrefix: string;
+  onPreview: (url: string) => void;
+}) {
+  if (flatId && photos && photos.length > 0) {
+    return (
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {photos.slice(0, 3).map((p, idx) => {
+          const src = `/api/flats/${encodeURIComponent(flatId)}/photos/${encodeURIComponent(p.uploadId)}`;
+          return (
+            <button
+              key={p.uploadId}
+              type="button"
+              onClick={() => onPreview(src)}
+              aria-label={`Preview ${labelPrefix} photo ${idx + 1}`}
+              className="overflow-hidden rounded-[4px] border border-[#D8DEE8] bg-[#F5F7FA] hover:border-[#1F4E79]"
+            >
+              <img
+                src={src}
+                alt={`${labelPrefix} evidence ${idx + 1}`}
+                referrerPolicy="no-referrer"
+                className="h-11 w-14 object-cover"
+              />
+            </button>
+          );
+        })}
+        {photos.length > 3 && (
+          <span className="self-center text-[11px] text-[#5B6677] tabular-nums">
+            +{photos.length - 3} more
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (typeof fallbackCount === 'number' && fallbackCount > 0) {
+    return (
+      <div className="mt-1 text-[11px] text-[#5B6677] tabular-nums">
+        {fallbackCount} SHA-256 photo{fallbackCount === 1 ? '' : 's'} verified
+      </div>
+    );
+  }
+
+  return null;
+}
+
+export function DiffTable({
+  rows,
+  flatId,
+  photosByItemId,
+}: {
+  rows: ItemDiffRow[];
+  flatId?: string;
+  photosByItemId?: Record<string, { moveIn: PhotoReference[]; moveOut: PhotoReference[] }>;
+}) {
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
   if (rows.length === 0) {
     return (
       <div className="rounded-[8px] border border-[#D8DEE8] bg-[#FFFFFF] p-8 text-center text-sm text-[#5B6677]">
@@ -58,118 +125,184 @@ export function DiffTable({ rows }: { rows: ItemDiffRow[] }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#D8DEE8]">
-            {rows.map((row) => (
-              <tr key={row.itemId} className="align-top">
-                <td className="px-5 py-4">
-                  <div className="font-medium text-[#1A2233]">{row.label}</div>
-                  <div className="mt-0.5 text-xs text-[#5B6677]">{row.room}</div>
-                </td>
-                <td className="px-5 py-4 tabular-nums">
-                  <div className="font-medium text-[#1A2233]">
-                    {CONDITION_LABELS[row.moveIn.condition]} ({row.moveIn.condition}/5)
-                  </div>
-                  {row.moveIn.notes && (
-                    <div className="mt-0.5 text-xs text-[#5B6677] max-w-[28ch]">
-                      {row.moveIn.notes}
+            {rows.map((row) => {
+              const itemPhotos = photosByItemId?.[row.itemId];
+              return (
+                <tr key={row.itemId} className="align-top">
+                  <td className="px-5 py-4">
+                    <div className="font-medium text-[#1A2233]">{row.label}</div>
+                    <div className="mt-0.5 text-xs text-[#5B6677]">{row.room}</div>
+                  </td>
+                  <td className="px-5 py-4 tabular-nums">
+                    <div className="font-medium text-[#1A2233]">
+                      {CONDITION_LABELS[row.moveIn.condition]} ({row.moveIn.condition}/5)
                     </div>
-                  )}
-                </td>
-                <td className="px-5 py-4 tabular-nums">
-                  {row.moveOut ? (
-                    <>
-                      <div className="font-medium text-[#1A2233]">
-                        {CONDITION_LABELS[row.moveOut.condition]} ({row.moveOut.condition}/5)
+                    {row.moveIn.notes && (
+                      <div className="mt-0.5 text-xs text-[#5B6677] max-w-[28ch]">
+                        {row.moveIn.notes}
                       </div>
-                      {row.moveOut.notes && (
-                        <div className="mt-0.5 text-xs text-[#5B6677] max-w-[28ch]">
-                          {row.moveOut.notes}
+                    )}
+                    <PhotoThumbnails
+                      flatId={flatId}
+                      photos={itemPhotos?.moveIn}
+                      fallbackCount={row.moveIn.photosCount}
+                      labelPrefix={`${row.label} move-in`}
+                      onPreview={setLightboxUrl}
+                    />
+                  </td>
+                  <td className="px-5 py-4 tabular-nums">
+                    {row.moveOut ? (
+                      <>
+                        <div className="font-medium text-[#1A2233]">
+                          {CONDITION_LABELS[row.moveOut.condition]} ({row.moveOut.condition}/5)
                         </div>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-[#5B6677]">Not assessed</span>
-                  )}
-                </td>
-                <td className="px-5 py-4">
-                  <ChangeLabel status={row.status} delta={row.delta} />
-                </td>
-                <td className="px-5 py-4">
-                  {row.hasDispute ? (
-                    <div className="space-y-1">
-                      <StatusIndicator variant="disputed" />
-                      {row.moveIn.disputeComment && (
-                        <p className="text-xs text-[#B3261E] max-w-[26ch]">
-                          Move-in: {row.moveIn.disputeComment}
-                        </p>
-                      )}
-                      {row.moveOut?.disputeComment && (
-                        <p className="text-xs text-[#B3261E] max-w-[26ch]">
-                          Move-out: {row.moveOut.disputeComment}
-                        </p>
-                      )}
-                    </div>
-                  ) : row.moveOut ? (
-                    <StatusIndicator variant="attested" />
-                  ) : (
-                    <StatusIndicator variant="pending" label="Awaiting move-out" />
-                  )}
-                </td>
-              </tr>
-            ))}
+                        {row.moveOut.notes && (
+                          <div className="mt-0.5 text-xs text-[#5B6677] max-w-[28ch]">
+                            {row.moveOut.notes}
+                          </div>
+                        )}
+                        <PhotoThumbnails
+                          flatId={flatId}
+                          photos={itemPhotos?.moveOut}
+                          fallbackCount={row.moveOut.photosCount}
+                          labelPrefix={`${row.label} move-out`}
+                          onPreview={setLightboxUrl}
+                        />
+                      </>
+                    ) : (
+                      <span className="text-[#5B6677]">Not assessed</span>
+                    )}
+                  </td>
+                  <td className="px-5 py-4">
+                    <ChangeLabel status={row.status} delta={row.delta} />
+                  </td>
+                  <td className="px-5 py-4">
+                    {row.hasDispute ? (
+                      <div className="space-y-1">
+                        <StatusIndicator variant="disputed" />
+                        {row.moveIn.disputeComment && (
+                          <p className="text-xs text-[#B3261E] max-w-[26ch]">
+                            Move-in: {row.moveIn.disputeComment}
+                          </p>
+                        )}
+                        {row.moveOut?.disputeComment && (
+                          <p className="text-xs text-[#B3261E] max-w-[26ch]">
+                            Move-out: {row.moveOut.disputeComment}
+                          </p>
+                        )}
+                      </div>
+                    ) : row.moveOut ? (
+                      <StatusIndicator variant="attested" />
+                    ) : (
+                      <StatusIndicator variant="pending" label="Awaiting move-out" />
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
       <ul className="divide-y divide-[#D8DEE8] md:hidden" aria-label="Move-in to move-out condition diff">
-        {rows.map((row) => (
-          <li key={row.itemId} className="p-4 space-y-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-sm font-semibold text-[#1A2233]">{row.label}</div>
-                <div className="text-xs text-[#5B6677]">{row.room}</div>
-              </div>
-              <ChangeLabel status={row.status} delta={row.delta} />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs pt-1">
-              <div>
-                <div className="text-[#5B6677]">Move-in</div>
-                <div className="mt-0.5 font-medium text-[#1A2233] tabular-nums">
-                  {CONDITION_LABELS[row.moveIn.condition]} ({row.moveIn.condition}/5)
+        {rows.map((row) => {
+          const itemPhotos = photosByItemId?.[row.itemId];
+          return (
+            <li key={row.itemId} className="p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-[#1A2233]">{row.label}</div>
+                  <div className="text-xs text-[#5B6677]">{row.room}</div>
                 </div>
-                {row.moveIn.notes && <p className="mt-1 text-[#5B6677]">{row.moveIn.notes}</p>}
+                <ChangeLabel status={row.status} delta={row.delta} />
               </div>
-              <div>
-                <div className="text-[#5B6677]">Move-out</div>
-                <div className="mt-0.5 font-medium text-[#1A2233] tabular-nums">
-                  {row.moveOut
-                    ? `${CONDITION_LABELS[row.moveOut.condition]} (${row.moveOut.condition}/5)`
-                    : 'Not assessed'}
-                </div>
-                {row.moveOut?.notes && <p className="mt-1 text-[#5B6677]">{row.moveOut.notes}</p>}
-              </div>
-            </div>
 
-            <div className="pt-1 space-y-1">
-              {row.hasDispute ? (
-                <>
-                  <StatusIndicator variant="disputed" />
-                  {row.moveIn.disputeComment && (
-                    <p className="text-xs text-[#B3261E]">Move-in: {row.moveIn.disputeComment}</p>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-1">
+                <div>
+                  <div className="text-[#5B6677]">Move-in</div>
+                  <div className="mt-0.5 font-medium text-[#1A2233] tabular-nums">
+                    {CONDITION_LABELS[row.moveIn.condition]} ({row.moveIn.condition}/5)
+                  </div>
+                  {row.moveIn.notes && <p className="mt-1 text-[#5B6677]">{row.moveIn.notes}</p>}
+                  <PhotoThumbnails
+                    flatId={flatId}
+                    photos={itemPhotos?.moveIn}
+                    fallbackCount={row.moveIn.photosCount}
+                    labelPrefix={`${row.label} move-in`}
+                    onPreview={setLightboxUrl}
+                  />
+                </div>
+                <div>
+                  <div className="text-[#5B6677]">Move-out</div>
+                  <div className="mt-0.5 font-medium text-[#1A2233] tabular-nums">
+                    {row.moveOut
+                      ? `${CONDITION_LABELS[row.moveOut.condition]} (${row.moveOut.condition}/5)`
+                      : 'Not assessed'}
+                  </div>
+                  {row.moveOut?.notes && <p className="mt-1 text-[#5B6677]">{row.moveOut.notes}</p>}
+                  {row.moveOut && (
+                    <PhotoThumbnails
+                      flatId={flatId}
+                      photos={itemPhotos?.moveOut}
+                      fallbackCount={row.moveOut.photosCount}
+                      labelPrefix={`${row.label} move-out`}
+                      onPreview={setLightboxUrl}
+                    />
                   )}
-                  {row.moveOut?.disputeComment && (
-                    <p className="text-xs text-[#B3261E]">Move-out: {row.moveOut.disputeComment}</p>
-                  )}
-                </>
-              ) : row.moveOut ? (
-                <StatusIndicator variant="attested" />
-              ) : (
-                <StatusIndicator variant="pending" label="Awaiting move-out" />
-              )}
-            </div>
-          </li>
-        ))}
+                </div>
+              </div>
+
+              <div className="pt-1 space-y-1">
+                {row.hasDispute ? (
+                  <>
+                    <StatusIndicator variant="disputed" />
+                    {row.moveIn.disputeComment && (
+                      <p className="text-xs text-[#B3261E]">Move-in: {row.moveIn.disputeComment}</p>
+                    )}
+                    {row.moveOut?.disputeComment && (
+                      <p className="text-xs text-[#B3261E]">Move-out: {row.moveOut.disputeComment}</p>
+                    )}
+                  </>
+                ) : row.moveOut ? (
+                  <StatusIndicator variant="attested" />
+                ) : (
+                  <StatusIndicator variant="pending" label="Awaiting move-out" />
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
+
+      {lightboxUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Evidence photo preview"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A2233]/80 p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <div
+            className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-[8px] bg-[#FFFFFF] p-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="Close photo preview"
+              className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#1A2233]/80 text-[#FFFFFF] hover:bg-[#1A2233]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <img
+              src={lightboxUrl}
+              alt="Inspection evidence"
+              referrerPolicy="no-referrer"
+              className="max-h-[82vh] w-auto rounded-[6px] object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

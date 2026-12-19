@@ -113,6 +113,7 @@ export function buildPhaseItemStates(
       condition: clampedCondition,
       notes: String(current.payload?.notes ?? ''),
       photos,
+      photosCount: photos.length,
       attestation,
       disputeComment,
       seq: current.seq,

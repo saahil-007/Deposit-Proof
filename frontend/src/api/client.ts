@@ -190,6 +190,8 @@ export interface FlatDiffResponseDto {
   status: FlatStatus;
   rows: import('../../../shared/diff').ItemDiffRow[];
   summary: DiffSummaryDto;
+  analytics: import('../../../shared/diff').InspectionAnalytics;
+  photosByItemId?: Record<string, { moveIn: PhotoReference[]; moveOut: PhotoReference[] }>;
   latestReport: LatestReportMetaDto | null;
 }
 
@@ -230,6 +232,7 @@ export interface PublicVerifyResponseDto {
   verification: VerificationDto;
   receiptValid: boolean;
   summary: DiffSummaryDto;
+  analytics: import('../../../shared/diff').InspectionAnalytics;
   diff: import('../../../shared/diff').ItemDiffRow[];
 }
 

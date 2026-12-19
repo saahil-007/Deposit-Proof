@@ -10,10 +10,10 @@ export function SiteFooter() {
               to="/"
               className="text-base font-bold tracking-[-0.01em] text-[#1A2233] no-underline"
             >
-              Deposit Proof
+              MoveIn<span className="text-[#1F4E79]">Saathi</span>
             </Link>
             <p className="mt-1.5 max-w-[54ch] text-xs leading-relaxed text-[#5B6677]">
-              Deposit Proof is an evidence aid for documenting rental flat condition. It is not a
+              MoveInSaathi is an evidence aid for documenting rental flat condition. It is not a
               legal instrument, escrow service, or substitute for legal advice.
             </p>
           </div>

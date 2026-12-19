@@ -21,6 +21,7 @@ import {
   type SignedReceiptDto,
   type VerificationDto,
 } from '../api/client';
+import { AnalyticsConclusionPanel } from '../components/AnalyticsConclusionPanel';
 import { DiffTable } from '../components/DiffTable';
 import { IntegrityBanner } from '../components/IntegrityBanner';
 import { SiteFooter } from '../components/SiteFooter';
@@ -124,7 +125,7 @@ export function ReportPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `deposit-proof-${id.slice(0, 8)}.pdf`;
+      a.download = `moveinsaathi-${id.slice(0, 8)}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -149,7 +150,7 @@ export function ReportPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `deposit-proof-receipt-${id.slice(0, 8)}.json`;
+      a.download = `moveinsaathi-receipt-${id.slice(0, 8)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -365,6 +366,13 @@ export function ReportPage() {
               )}
             </section>
 
+            {/* Cascading Scores & Handover Conclusion */}
+            <AnalyticsConclusionPanel
+              analytics={diff.analytics}
+              depositAmountPaise={flat.depositAmountPaise}
+              titlePrefix="Final diff result"
+            />
+
             {/* Summary Strip */}
             <section aria-label="Condition diff summary" className="grid grid-cols-2 gap-3 sm:grid-cols-6">
               {[
@@ -392,11 +400,15 @@ export function ReportPage() {
               <h2 className="text-lg font-semibold text-[#1A2233]">
                 Move-in vs. Move-out Condition Diff
               </h2>
-              <DiffTable rows={diff.rows} />
+              <DiffTable
+                rows={diff.rows}
+                flatId={flat.id}
+                photosByItemId={diff.photosByItemId}
+              />
             </section>
 
             <p className="rounded-[6px] border border-[#D8DEE8] bg-[#FFFFFF] px-4 py-3 text-xs text-[#5B6677]">
-              Evidence-aid notice: Deposit Proof records tamper-evident condition evidence signed by
+              Evidence-aid notice: MoveInSaathi records tamper-evident condition evidence signed by
               both parties. It is not a legal instrument, escrow facility, or substitute for legal
               advice.
             </p>

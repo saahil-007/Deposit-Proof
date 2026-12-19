@@ -48,7 +48,7 @@ export function SiteHeader() {
           to={user ? '/flats' : '/'}
           className="font-display text-lg font-semibold tracking-[-0.015em] text-[#1A2233] no-underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F4E79] focus-visible:ring-offset-2 rounded"
         >
-          Deposit Proof
+          MoveIn<span className="text-[#1F4E79]">Saathi</span>
         </Link>
 
         {user ? (

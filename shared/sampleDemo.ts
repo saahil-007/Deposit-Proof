@@ -115,6 +115,7 @@ export const SAMPLE_MOVE_IN_ITEMS: PhaseItemState[] = [
     condition: 4,
     notes: 'Clean finish; faint scuff near balcony door',
     attestation: 'ATTESTED',
+    photosCount: 2,
     seq: 3,
   },
   {
@@ -124,6 +125,7 @@ export const SAMPLE_MOVE_IN_ITEMS: PhaseItemState[] = [
     condition: 3,
     notes: 'Runs smoothly on speeds 1–5',
     attestation: 'ATTESTED',
+    photosCount: 1,
     seq: 5,
   },
   {
@@ -133,6 +135,7 @@ export const SAMPLE_MOVE_IN_ITEMS: PhaseItemState[] = [
     condition: 4,
     notes: 'No cracks; sink sealant intact',
     attestation: 'ATTESTED',
+    photosCount: 2,
     seq: 7,
   },
   {
@@ -142,6 +145,7 @@ export const SAMPLE_MOVE_IN_ITEMS: PhaseItemState[] = [
     condition: 4,
     notes: 'Heats within 6 minutes, no leakage',
     attestation: 'ATTESTED',
+    photosCount: 1,
     seq: 9,
   },
 ];
@@ -155,6 +159,7 @@ export const SAMPLE_MOVE_OUT_ITEMS: PhaseItemState[] = [
     notes: 'Dark scuff marks beside sofa wall',
     attestation: 'DISPUTED',
     disputeComment: 'Normal 11-month wear; marks were pre-existing near door frame',
+    photosCount: 2,
     seq: 18,
   },
   {
@@ -164,6 +169,7 @@ export const SAMPLE_MOVE_OUT_ITEMS: PhaseItemState[] = [
     condition: 3,
     notes: 'Same condition as move-in',
     attestation: 'ATTESTED',
+    photosCount: 1,
     seq: 19,
   },
   {
@@ -173,6 +179,7 @@ export const SAMPLE_MOVE_OUT_ITEMS: PhaseItemState[] = [
     condition: 5,
     notes: 'Deep cleaned and edges resealed before handover',
     attestation: 'ATTESTED',
+    photosCount: 1,
     seq: 20,
   },
 ];

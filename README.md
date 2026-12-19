@@ -1,10 +1,10 @@
-# Deposit Proof
+# MoveInSaathi
 
 **A tamper-evident, two-party move-in and move-out flat condition ledger.**
 
-Deposit Proof helps landlords and tenants document rental flat conditions jointly at move-in and move-out. Every room inspection, uploaded photo, counterparty attestation, dispute note, and phase lock is appended to a **SHA-256 hash-chained ledger** persisted in **MongoDB**, preventing silent backdating or unilateral edits.
+MoveInSaathi helps landlords and tenants document rental flat conditions jointly at move-in and move-out. Every room inspection, uploaded photo, counterparty attestation, dispute note, and phase lock is appended to a **SHA-256 hash-chained ledger** persisted in **MongoDB**, preventing silent backdating or unilateral edits.
 
-> **Disclaimer:** Deposit Proof is an evidence aid for documenting rental flat condition. It is not a legal instrument, escrow service, or substitute for legal advice.
+> **Disclaimer:** MoveInSaathi is an evidence aid for documenting rental flat condition. It is not a legal instrument, escrow service, or substitute for legal advice.
 
 ---
 
@@ -175,7 +175,7 @@ Koyeb provides a free Eco web service with no credit card required for basic dep
    - `UPLOAD_STORAGE=mongo`
    - `JWT_SECRET=<random-hex>`
    - `RECEIPT_SECRET=<random-hex>`
-4. Deploy. Koyeb exposes `KOYEB_PUBLIC_DOMAIN`, which Deposit Proof detects automatically.
+4. Deploy. Koyeb exposes `KOYEB_PUBLIC_DOMAIN`, which MoveInSaathi detects automatically.
 
 ---
 
@@ -194,13 +194,13 @@ Hugging Face Spaces offers generous free CPU/RAM Docker containers on a single U
 If you want **zero subdomains** (`https://yourdomain.com` directly) on a free VPS (such as Oracle Cloud Always Free ARM) or home server:
 
 ```bash
-docker build -t deposit-proof .
+docker build -t moveinsaathi .
 docker run -d \
-  --name deposit-proof \
+  --name moveinsaathi \
   -p 3000:3000 \
   --env-file .env \
   --restart unless-stopped \
-  deposit-proof
+  moveinsaathi
 ```
 
 Point a Cloudflare Tunnel (`cloudflared`) ingress rule directly from `https://yourdomain.com` to `http://127.0.0.1:3000` and set `APP_URL=https://yourdomain.com`.

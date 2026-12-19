@@ -1,16 +1,47 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ShieldCheck, FileCheck2, Fingerprint } from 'lucide-react';
-import EdgeBlurMarqueeHero from '../components/ui/edge-blur-marquee-hero';
+import EdgeBlurMarqueeHero, {
+  type EdgeBlurMarqueeImage,
+} from '../components/ui/edge-blur-marquee-hero';
 import { SiteHeader } from '../components/SiteHeader';
 import { SiteFooter } from '../components/SiteFooter';
 import { LedgerTamperPreview } from '../components/LedgerTamperPreview';
 import { SampleDiffPreview } from '../components/SampleDiffPreview';
-import {
-  HERO_ROW_IMAGES,
-  SAMPLE_MOVE_IN_ITEMS,
-  SAMPLE_MOVE_OUT_ITEMS,
-} from '../data/landingDemo';
+import { SAMPLE_MOVE_IN_ITEMS, SAMPLE_MOVE_OUT_ITEMS } from '../../../shared/sampleDemo';
+import livingPaintImg from '../assets/images/living_room_wall_paint_1797499517378.jpg';
+import kitchenCounterImg from '../assets/images/kitchen_countertop_inspection_1797499514996.jpg';
+import bedroomWardrobeImg from '../assets/images/bedroom_wardrobe_flooring_1797499518860.jpg';
+import bathroomFixturesImg from '../assets/images/bathroom_fixtures_tiles_1797499519782.jpg';
+import balconyDoorsImg from '../assets/images/balcony_sliding_doors_1797499519575.jpg';
+import ceilingFanImg from '../assets/images/ceiling_fan_electrical_1797499519924.jpg';
+import flatLivingSofaImg from '../assets/images/flat_living_room_sofa_1797499693654.jpg';
+import flatKitchenCounterImg from '../assets/images/flat_kitchen_counter_1797499689409.jpg';
+import flatBedroomWardrobeImg from '../assets/images/flat_bedroom_wardrobe_1797499688489.jpg';
+import flatBathroomFixturesImg from '../assets/images/flat_bathroom_fixtures_1797499690890.jpg';
+import flatBalconyGrilleImg from '../assets/images/flat_balcony_grille_1797499690598.jpg';
+import flatWallDetailImg from '../assets/images/flat_wall_detail_1797499689070.jpg';
+
+const HERO_ROW_IMAGES: EdgeBlurMarqueeImage[][] = [
+  [
+    { src: livingPaintImg, alt: 'Living room wall paint condition baseline' },
+    { src: kitchenCounterImg, alt: 'Kitchen granite countertop and sink sealant inspection' },
+    { src: bedroomWardrobeImg, alt: 'Bedroom wardrobe doors and flooring check' },
+    { src: bathroomFixturesImg, alt: 'Bathroom tiles and geyser wall fixture inspection' },
+  ],
+  [
+    { src: balconyDoorsImg, alt: 'Balcony sliding glass doors and track check' },
+    { src: flatLivingSofaImg, alt: 'Furnished living room handover photo' },
+    { src: flatKitchenCounterImg, alt: 'Modular kitchen cabinets and counter check' },
+    { src: ceilingFanImg, alt: 'Ceiling fan and electrical switchboard check' },
+  ],
+  [
+    { src: flatBedroomWardrobeImg, alt: 'Master bedroom closet and window framing' },
+    { src: flatBathroomFixturesImg, alt: 'Bathroom plumbing and wall mirror inspection' },
+    { src: flatBalconyGrilleImg, alt: 'Balcony safety grille and exterior facade' },
+    { src: flatWallDetailImg, alt: 'Close-up wall corner finish documentation' },
+  ],
+];
 
 const WORKFLOW_STEPS = [
   {

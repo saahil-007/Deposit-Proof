@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { RotateCcw, ShieldAlert } from 'lucide-react';
-import { SAMPLE_LEDGER_CHAIN } from '../data/landingDemo';
+import { SAMPLE_LEDGER_CHAIN } from '../../../shared/sampleDemo';
 import { verifyChain } from '../../../shared/hashchain';
 import { StatusIndicator } from './StatusIndicator';
 

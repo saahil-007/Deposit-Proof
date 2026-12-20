@@ -16,7 +16,7 @@ MoveInSaathi solves rental security-deposit disputes caused by informal, easily 
 - **Dual-Party Phase Locks**: Both members must approve locking `MOVE_IN` (with zero pending items) before `MOVE_OUT` opens, and both must approve locking `MOVE_OUT` before final report issuance.
 - **Cascading Scores & Deposit Impact Analytics**: Every rating, photo selection, attestation, dispute, or move-out re-assessment updates live metrics—Move-In Condition (%), Move-Out Condition (%), Joint Consensus (%), Photo Coverage (%), Condition Shift, Indicative Refund vs. Under-Review Holdback (`₹`), and Per-Item Impact.
 - **Tamper-Evident Ledger Explorer & Integrity Verifier**: Inspect raw sequential entries (`seq`, `prevHash`, `hash`), trigger live chain + binary photo re-verification, and pinpoint the exact sequence number (`firstBrokenSeq`) if any record is tampered with.
-- **Signed PDF Report, Sample Archive & Zero-PII Public Verification**: Downloads a multi-section A4 PDF diff report (`pdfkit` + QR code) and HMAC-SHA256 signed receipt JSON, includes a dedicated [`/sample-reports`](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports) showcase page for generated scenario reports, and provides a public `/verify/:shareToken` verifier for generated flat links that conceals personal names, emails, and contact details.
+- **Signed PDF Report, Sample Archive & Zero-PII Public Verification**: Downloads a multi-section A4 PDF diff report (`pdfkit` + QR code) and HMAC-SHA256 signed receipt JSON, includes a dedicated [`/sample-reports`](https://deposit-proof.onrender.com/sample-reports) showcase page for generated scenario reports, and provides a public `/verify/:shareToken` verifier for generated flat links that conceals personal names, emails, and contact details.
 
 ---
 
@@ -238,17 +238,17 @@ Code0 was used throughout the build as an iterative engineering pair—primarily
 
 ## Sample & Scenario Reports
 
-All generated sample reports are showcased exclusively on the dedicated [`/sample-reports`](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports) page in the application. Each report is generated from a complete **SHA-256 hash-chained ledger** (`seq #1` through dual-party lock) backed by real verified JPEG evidence from [`public/evidence-pool/`](public/evidence-pool) and the shared scoring engine (`shared/diff.ts`). Every PDF includes a QR link, full `Head` / `Genesis` SHA-256 hashes, scoring methodology, embedded Before/After photo thumbnails with SHA-256 fingerprints, and the complete sequential ledger audit trail.
+All generated sample reports are showcased exclusively on the dedicated [`/sample-reports`](https://deposit-proof.onrender.com/sample-reports) page in the application. Each report is generated from a complete **SHA-256 hash-chained ledger** (`seq #1` through dual-party lock) backed by real verified JPEG evidence from [`public/evidence-pool/`](public/evidence-pool) and the shared scoring engine (`shared/diff.ts`). Every PDF includes a QR link, full `Head` / `Genesis` SHA-256 hashes, scoring methodology, embedded Before/After photo thumbnails with SHA-256 fingerprints, and the complete sequential ledger audit trail.
 
 See the full breakdown in [`docs/reports/SCENARIO_REPORTS_SUMMARY.md`](docs/reports/SCENARIO_REPORTS_SUMMARY.md).
 
 | Scenario | Property & Deposit | Outcome Tier & Score | Indicated Refund / Holdback | Chain Integrity | Sample Files & Live Route |
 | --- | --- | --- | --- | --- | --- |
-| **Flagship Sample (`demo-12b`)** | Flat 12B, Sea View Residency (₹1,50,000) | `DISPUTED_REVIEW_REQUIRED` (81.8%) | **₹1,41,750** / **₹8,250** (5.5%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/01-sample-demo-12b-mixed-disputed.pdf) · [Signed Receipt](docs/reports/01-sample-demo-12b-mixed-disputed.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=demo-12b) |
-| **Scenario A · Full Refund** | Flat 402, Emerald Courtyard (₹1,20,000) | `FULL_REFUND_SUPPORTED` (98%) | **₹1,20,000** / **₹0** (0%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/02-scenario-full-refund.pdf) · [Signed Receipt](docs/reports/02-scenario-full-refund.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-full-refund) |
-| **Scenario B · Minor Wear** | Flat 7C, Gulmohar Enclave (₹80,000) | `MINOR_WEAR_REVIEW` (84%) | **₹76,000** / **₹4,000** (5%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/03-scenario-minor-wear.pdf) · [Signed Receipt](docs/reports/03-scenario-minor-wear.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-minor-wear) |
-| **Scenario C · Major Deduction & Revision** | Flat 18A, Skyline Crest (₹2,00,000) | `DEDUCTION_JUSTIFIED` (68%) | **₹1,26,000** / **₹74,000** (37%) | `VALID` (34 entries, 13 photos) | [PDF Report](docs/reports/04-scenario-deduction.pdf) · [Signed Receipt](docs/reports/04-scenario-deduction.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-deduction) |
-| **Scenario D · Tamper Alert** | Flat 504, Marina Heights (₹1,80,000) | `DEDUCTION_JUSTIFIED` (86% spoofed) | **₹1,60,200** / **₹19,800** (invalidated) | `BROKEN` at `#3` | [PDF Report](docs/reports/05-scenario-tampered-alert.pdf) · [Signed Receipt](docs/reports/05-scenario-tampered-alert.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-tampered) |
+| **Flagship Sample (`demo-12b`)** | Flat 12B, Sea View Residency (₹1,50,000) | `DISPUTED_REVIEW_REQUIRED` (81.8%) | **₹1,41,750** / **₹8,250** (5.5%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/01-sample-demo-12b-mixed-disputed.pdf) · [Signed Receipt](docs/reports/01-sample-demo-12b-mixed-disputed.receipt.json) · [View Sample](https://deposit-proof.onrender.com/sample-reports?report=demo-12b) |
+| **Scenario A · Full Refund** | Flat 402, Emerald Courtyard (₹1,20,000) | `FULL_REFUND_SUPPORTED` (98%) | **₹1,20,000** / **₹0** (0%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/02-scenario-full-refund.pdf) · [Signed Receipt](docs/reports/02-scenario-full-refund.receipt.json) · [View Sample](https://deposit-proof.onrender.com/sample-reports?report=scenario-full-refund) |
+| **Scenario B · Minor Wear** | Flat 7C, Gulmohar Enclave (₹80,000) | `MINOR_WEAR_REVIEW` (84%) | **₹76,000** / **₹4,000** (5%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/03-scenario-minor-wear.pdf) · [Signed Receipt](docs/reports/03-scenario-minor-wear.receipt.json) · [View Sample](https://deposit-proof.onrender.com/sample-reports?report=scenario-minor-wear) |
+| **Scenario C · Major Deduction & Revision** | Flat 18A, Skyline Crest (₹2,00,000) | `DEDUCTION_JUSTIFIED` (68%) | **₹1,26,000** / **₹74,000** (37%) | `VALID` (34 entries, 13 photos) | [PDF Report](docs/reports/04-scenario-deduction.pdf) · [Signed Receipt](docs/reports/04-scenario-deduction.receipt.json) · [View Sample](https://deposit-proof.onrender.com/sample-reports?report=scenario-deduction) |
+| **Scenario D · Tamper Alert** | Flat 504, Marina Heights (₹1,80,000) | `DEDUCTION_JUSTIFIED` (86% spoofed) | **₹1,60,200** / **₹19,800** (invalidated) | `BROKEN` at `#3` | [PDF Report](docs/reports/05-scenario-tampered-alert.pdf) · [Signed Receipt](docs/reports/05-scenario-tampered-alert.receipt.json) · [View Sample](https://deposit-proof.onrender.com/sample-reports?report=scenario-tampered) |
 
 - **Sample Reports API Endpoints**: `GET /api/public/sample-reports`, `GET /api/public/sample-reports/:token`, `GET /api/public/sample-reports/:token/pdf`, and `GET /api/public/sample-reports/:token/receipt`.
 - **Public Verification API Endpoints (Real Flat Reports)**: `GET /api/public/verify/:shareToken`, `GET /api/public/verify/:shareToken/pdf`, and `GET /api/public/verify/:shareToken/receipt`.
@@ -269,10 +269,10 @@ See the full breakdown in [`docs/reports/SCENARIO_REPORTS_SUMMARY.md`](docs/repo
 ## Demonstration & Links
 
 - **GitHub Repository:** https://github.com/saahil-007/Deposit-Proof
-- **Live Shared Preview:** https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app
-- **Sample Reports Page:** https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports
+- **Live Application (Render):** https://deposit-proof.onrender.com
+- **Sample Reports Page:** https://deposit-proof.onrender.com/sample-reports
 - **Scenario Reports Matrix:** [`docs/reports/SCENARIO_REPORTS_SUMMARY.md`](docs/reports/SCENARIO_REPORTS_SUMMARY.md)
-- **Health Check Route:** `/api/health`
+- **Health Check Route:** https://deposit-proof.onrender.com/api/health
 
 ---
 

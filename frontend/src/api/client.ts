@@ -219,20 +219,43 @@ export interface SignedReceiptDto {
 }
 
 export interface PublicVerifyResponseDto {
-  isSample: boolean;
   flatTitle: string;
-  locality: string | null;
-  tenancyPeriod: string | null;
   depositAmountPaise: number;
   status: FlatStatus;
   generatedAt: string;
-  shareExpiresAt: string | null;
-  pdfSha256: string | null;
+  shareExpiresAt: string;
+  pdfSha256: string;
   receiptSignature: string;
   verification: VerificationDto;
   receiptValid: boolean;
   summary: DiffSummaryDto;
   analytics: import('../../../shared/diff').InspectionAnalytics;
   diff: import('../../../shared/diff').ItemDiffRow[];
+}
+
+export interface SampleReportsListDto {
+  scenarios: import('../../../shared/scenarioReports').ScenarioLinkSummary[];
+}
+
+export interface SampleReportDetailDto {
+  shareToken: string;
+  scenarioBadge: string;
+  scenarioDescription: string;
+  pdfFilename: string;
+  scenarios: import('../../../shared/scenarioReports').ScenarioLinkSummary[];
+  flatTitle: string;
+  locality: string;
+  tenancyPeriod: string;
+  depositAmountPaise: number;
+  status: FlatStatus;
+  generatedAt: string;
+  receiptSignature: string;
+  verification: VerificationDto;
+  receiptValid: boolean;
+  summary: DiffSummaryDto;
+  analytics: import('../../../shared/diff').InspectionAnalytics;
+  diff: import('../../../shared/diff').ItemDiffRow[];
+  photosByItemId: Record<string, { moveIn: PhotoReference[]; moveOut: PhotoReference[] }>;
+  ledgerTrail: import('../../../shared/scenarioReports').PublicLedgerTrailRow[];
 }
 

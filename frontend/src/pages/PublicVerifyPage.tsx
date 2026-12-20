@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Download, FileText, ShieldCheck } from 'lucide-react';
 import { ApiClientError, apiFetch, type PublicVerifyResponseDto } from '../api/client';
 import { AnalyticsConclusionPanel } from '../components/AnalyticsConclusionPanel';
 import { DiffTable } from '../components/DiffTable';
@@ -33,19 +33,46 @@ export function PublicVerifyPage() {
       : 'Verification link could not be loaded.';
   const report = verifyQuery.data;
 
+  const pdfDownloadUrl = `/api/public/verify/${encodeURIComponent(shareToken)}/pdf`;
+  const receiptDownloadUrl = `/api/public/verify/${encodeURIComponent(shareToken)}/receipt`;
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#1A2233]">
       <SiteHeader />
 
       <main className="flex-1 py-10 sm:py-14">
-        <div className="mx-auto max-w-[1000px] px-4 sm:px-6 lg:px-8">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1F4E79] no-underline hover:underline underline-offset-4"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to home</span>
-          </Link>
+        <div className="mx-auto max-w-[1040px] px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1F4E79] no-underline hover:underline underline-offset-4"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Back to home</span>
+            </Link>
+
+            {report && (
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={pdfDownloadUrl}
+                  download
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] bg-[#1F4E79] px-3.5 py-2 text-xs font-medium text-[#FFFFFF] no-underline hover:bg-[#173B5C]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Download PDF report</span>
+                </a>
+                <a
+                  href={receiptDownloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] border border-[#D8DEE8] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#1A2233] no-underline hover:bg-[#F5F7FA]"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[#1F4E79]" aria-hidden="true" />
+                  <span>Signed receipt JSON</span>
+                </a>
+              </div>
+            )}
+          </div>
 
           {verifyQuery.isLoading ? (
             <div className="mt-6 rounded-[8px] border border-[#D8DEE8] bg-[#FFFFFF] p-6 space-y-4">
@@ -67,10 +94,10 @@ export function PublicVerifyPage() {
               <p className="mt-2 text-sm text-[#5B6677]">{errorMessage}</p>
               <div className="mt-6">
                 <Link
-                  to="/verify/demo-12b"
+                  to="/"
                   className="inline-flex min-h-[44px] items-center justify-center rounded-[6px] bg-[#1F4E79] px-5 py-2.5 text-sm font-medium text-[#FFFFFF] no-underline hover:bg-[#173B5C]"
                 >
-                  Open sample report (demo-12b)
+                  Back to home
                 </Link>
               </div>
             </div>
@@ -95,8 +122,6 @@ export function PublicVerifyPage() {
                       {report.flatTitle}
                     </h1>
                     <p className="mt-1 text-sm text-[#5B6677]">
-                      {report.locality ? `${report.locality} · ` : ''}
-                      {report.tenancyPeriod ? `${report.tenancyPeriod} · ` : ''}
                       Deposit {formatPaiseToInr(report.depositAmountPaise)} · Report generated{' '}
                       {new Date(report.generatedAt).toLocaleDateString('en-IN', {
                         day: 'numeric',
@@ -129,7 +154,7 @@ export function PublicVerifyPage() {
                         }
                       >
                         {report.receiptValid
-                          ? 'HMAC-SHA256 receipt verified'
+                          ? 'Cryptographic receipt verified'
                           : 'Receipt signature mismatch'}
                       </span>
                     </div>
@@ -151,8 +176,8 @@ export function PublicVerifyPage() {
                     withheld from public verification links.
                   </span>
                   <span className="font-mono">
-                    Sig: {report.receiptSignature.slice(0, 16)}…
-                    {report.pdfSha256 ? ` · PDF: ${report.pdfSha256.slice(0, 10)}…` : ''}
+                    Sig: {report.receiptSignature.slice(0, 16)}… · PDF:{' '}
+                    {report.pdfSha256.slice(0, 10)}…
                   </span>
                 </div>
               </section>

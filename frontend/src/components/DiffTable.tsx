@@ -48,35 +48,46 @@ function PhotoThumbnails({
   photos?: PhotoReference[];
   fallbackCount?: number;
   labelPrefix: string;
-  onPreview: (url: string) => void;
+  onPreview: (url: string, meta?: string) => void;
 }) {
-  if (flatId && photos && photos.length > 0) {
+  const renderable =
+    photos?.filter((p) => Boolean(p.imageUrl || flatId)) ?? [];
+
+  if (renderable.length > 0) {
     return (
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {photos.slice(0, 3).map((p, idx) => {
-          const src = `/api/flats/${encodeURIComponent(flatId)}/photos/${encodeURIComponent(p.uploadId)}`;
-          return (
-            <button
-              key={p.uploadId}
-              type="button"
-              onClick={() => onPreview(src)}
-              aria-label={`Preview ${labelPrefix} photo ${idx + 1}`}
-              className="overflow-hidden rounded-[4px] border border-[#D8DEE8] bg-[#F5F7FA] hover:border-[#1F4E79]"
-            >
-              <img
-                src={src}
-                alt={`${labelPrefix} evidence ${idx + 1}`}
-                referrerPolicy="no-referrer"
-                className="h-11 w-14 object-cover"
-              />
-            </button>
-          );
-        })}
-        {photos.length > 3 && (
-          <span className="self-center text-[11px] text-[#5B6677] tabular-nums">
-            +{photos.length - 3} more
-          </span>
-        )}
+      <div className="mt-2 space-y-1">
+        <div className="flex flex-wrap gap-1.5">
+          {renderable.slice(0, 3).map((p, idx) => {
+            const src =
+              p.imageUrl ||
+              `/api/flats/${encodeURIComponent(flatId || '')}/photos/${encodeURIComponent(p.uploadId)}`;
+            const shaMeta = `SHA-256: ${p.sha256.slice(0, 16)}… (${(p.bytes / 1024).toFixed(1)} KB)`;
+            return (
+              <button
+                key={p.uploadId}
+                type="button"
+                onClick={() => onPreview(src, shaMeta)}
+                aria-label={`Preview ${labelPrefix} photo ${idx + 1}`}
+                className="overflow-hidden rounded-[4px] border border-[#D8DEE8] bg-[#F5F7FA] hover:border-[#1F4E79]"
+              >
+                <img
+                  src={src}
+                  alt={`${labelPrefix} evidence ${idx + 1}`}
+                  referrerPolicy="no-referrer"
+                  className="h-11 w-14 object-cover"
+                />
+              </button>
+            );
+          })}
+          {renderable.length > 3 && (
+            <span className="self-center text-[11px] text-[#5B6677] tabular-nums">
+              +{renderable.length - 3} more
+            </span>
+          )}
+        </div>
+        <div className="font-mono text-[10px] text-[#5B6677] tabular-nums">
+          SHA-256 {renderable[0].sha256.slice(0, 12)}…
+        </div>
       </div>
     );
   }
@@ -101,7 +112,8 @@ export function DiffTable({
   flatId?: string;
   photosByItemId?: Record<string, { moveIn: PhotoReference[]; moveOut: PhotoReference[] }>;
 }) {
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ url: string; meta?: string } | null>(null);
+  const handlePreview = (url: string, meta?: string) => setLightbox({ url, meta });
 
   if (rows.length === 0) {
     return (
@@ -147,7 +159,7 @@ export function DiffTable({
                       photos={itemPhotos?.moveIn}
                       fallbackCount={row.moveIn.photosCount}
                       labelPrefix={`${row.label} move-in`}
-                      onPreview={setLightboxUrl}
+                      onPreview={handlePreview}
                     />
                   </td>
                   <td className="px-5 py-4 tabular-nums">
@@ -166,7 +178,7 @@ export function DiffTable({
                           photos={itemPhotos?.moveOut}
                           fallbackCount={row.moveOut.photosCount}
                           labelPrefix={`${row.label} move-out`}
-                          onPreview={setLightboxUrl}
+                          onPreview={handlePreview}
                         />
                       </>
                     ) : (
@@ -229,7 +241,7 @@ export function DiffTable({
                     photos={itemPhotos?.moveIn}
                     fallbackCount={row.moveIn.photosCount}
                     labelPrefix={`${row.label} move-in`}
-                    onPreview={setLightboxUrl}
+                    onPreview={handlePreview}
                   />
                 </div>
                 <div>
@@ -246,7 +258,7 @@ export function DiffTable({
                       photos={itemPhotos?.moveOut}
                       fallbackCount={row.moveOut.photosCount}
                       labelPrefix={`${row.label} move-out`}
-                      onPreview={setLightboxUrl}
+                      onPreview={handlePreview}
                     />
                   )}
                 </div>
@@ -274,13 +286,13 @@ export function DiffTable({
         })}
       </ul>
 
-      {lightboxUrl && (
+      {lightbox && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Evidence photo preview"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A2233]/80 p-4"
-          onClick={() => setLightboxUrl(null)}
+          onClick={() => setLightbox(null)}
         >
           <div
             className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-[8px] bg-[#FFFFFF] p-2"
@@ -288,18 +300,23 @@ export function DiffTable({
           >
             <button
               type="button"
-              onClick={() => setLightboxUrl(null)}
+              onClick={() => setLightbox(null)}
               aria-label="Close photo preview"
               className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#1A2233]/80 text-[#FFFFFF] hover:bg-[#1A2233]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
             <img
-              src={lightboxUrl}
+              src={lightbox.url}
               alt="Inspection evidence"
               referrerPolicy="no-referrer"
-              className="max-h-[82vh] w-auto rounded-[6px] object-contain"
+              className="max-h-[78vh] w-auto rounded-[6px] object-contain"
             />
+            {lightbox.meta && (
+              <div className="px-2 pt-2 pb-1 font-mono text-xs text-[#5B6677]">
+                {lightbox.meta}
+              </div>
+            )}
           </div>
         </div>
       )}

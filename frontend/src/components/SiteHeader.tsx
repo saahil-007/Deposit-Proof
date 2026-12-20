@@ -28,8 +28,8 @@ export function SiteHeader() {
   const navLinks = [
     { label: 'How it works', href: isLanding ? '#how-it-works' : '/#how-it-works' },
     { label: 'Integrity', href: isLanding ? '#integrity' : '/#integrity' },
-    { label: 'Evidence', href: isLanding ? '#evidence' : '/#evidence' },
-    { label: 'Verify', href: isLanding ? '#verify' : '/verify/demo-12b' },
+    { label: 'Sample reports', href: '/sample-reports' },
+    { label: 'Verify', href: '/#verify' },
   ];
 
   const headerPositionClass = isLanding ? 'fixed top-0 inset-x-0' : 'sticky top-0';
@@ -74,23 +74,41 @@ export function SiteHeader() {
               Create flat
             </Link>
             <Link
-              to="/verify/demo-12b"
-              className="text-sm font-medium text-[#1A2233]/75 no-underline transition-colors duration-150 hover:text-[#1A2233] whitespace-nowrap shrink-0"
+              to="/sample-reports"
+              className={`text-sm font-medium no-underline transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                pathname.startsWith('/sample-reports')
+                  ? 'text-[#1F4E79] font-semibold'
+                  : 'text-[#1A2233]/75 hover:text-[#1A2233]'
+              }`}
             >
-              Verify report
+              Sample reports
             </Link>
           </nav>
         ) : (
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7">
-            {navLinks.map((item) => (
-              <a
-                key={item.label}
-                href={item.href}
-                className="text-sm font-medium text-[#1A2233]/75 transition-colors duration-150 hover:text-[#1A2233] hover:underline underline-offset-4 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F4E79] rounded"
-              >
-                {item.label}
-              </a>
-            ))}
+            {navLinks.map((item) =>
+              item.href.startsWith('/') && !item.href.includes('#') ? (
+                <Link
+                  key={item.label}
+                  to={item.href}
+                  className={`text-sm font-medium no-underline transition-colors duration-150 hover:text-[#1A2233] hover:underline underline-offset-4 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F4E79] rounded ${
+                    pathname.startsWith(item.href)
+                      ? 'text-[#1F4E79] font-semibold'
+                      : 'text-[#1A2233]/75'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <a
+                  key={item.label}
+                  href={item.href}
+                  className="text-sm font-medium text-[#1A2233]/75 transition-colors duration-150 hover:text-[#1A2233] hover:underline underline-offset-4 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F4E79] rounded"
+                >
+                  {item.label}
+                </a>
+              ),
+            )}
           </nav>
         )}
 
@@ -164,6 +182,13 @@ export function SiteHeader() {
               >
                 Create flat
               </Link>
+              <Link
+                to="/sample-reports"
+                onClick={() => setMobileOpen(false)}
+                className="flex min-h-[44px] items-center rounded-[6px] px-3 text-sm font-medium text-[#1A2233] hover:bg-[#F5F7FA]"
+              >
+                Sample reports
+              </Link>
               <button
                 type="button"
                 onClick={handleLogout}
@@ -175,16 +200,27 @@ export function SiteHeader() {
             </div>
           ) : (
             <div className="flex flex-col gap-1">
-              {navLinks.map((item) => (
-                <a
-                  key={item.label}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="flex min-h-[44px] items-center rounded-[6px] px-3 text-sm font-medium text-[#1A2233] hover:bg-[#F5F7FA]"
-                >
-                  {item.label}
-                </a>
-              ))}
+              {navLinks.map((item) =>
+                item.href.startsWith('/') && !item.href.includes('#') ? (
+                  <Link
+                    key={item.label}
+                    to={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className="flex min-h-[44px] items-center rounded-[6px] px-3 text-sm font-medium text-[#1A2233] no-underline hover:bg-[#F5F7FA]"
+                  >
+                    {item.label}
+                  </Link>
+                ) : (
+                  <a
+                    key={item.label}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className="flex min-h-[44px] items-center rounded-[6px] px-3 text-sm font-medium text-[#1A2233] hover:bg-[#F5F7FA]"
+                  >
+                    {item.label}
+                  </a>
+                ),
+              )}
               <div className="mt-2 flex flex-col gap-2 pt-3 border-t border-[#D8DEE8]/70">
                 <Link
                   to="/login"

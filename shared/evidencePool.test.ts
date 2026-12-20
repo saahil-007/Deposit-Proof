@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
@@ -10,6 +11,7 @@ import {
   getAfterImagesForFixture,
   matchFixtureKey,
 } from './evidencePool.ts';
+import { EVIDENCE_POOL_FILE_META } from './evidencePoolMeta.ts';
 
 test('evidence pool contains >= 30 real valid JPEG images and 5-10 after variants per fixture', async () => {
   assert.ok(EVIDENCE_POOL.length >= 30, `Expected >= 30 total images, got ${EVIDENCE_POOL.length}`);
@@ -33,6 +35,15 @@ test('evidence pool contains >= 30 real valid JPEG images and 5-10 after variant
     assert.ok(buf.byteLength > 5_000 && buf.byteLength <= 5 * 1024 * 1024);
     const detected = await fileTypeFromBuffer(buf);
     assert.equal(detected?.mime, 'image/jpeg', `${img.imageUrl} must be a genuine JPEG`);
+
+    const digest = EVIDENCE_POOL_FILE_META[img.imageUrl];
+    assert.ok(digest, `Missing digest metadata for ${img.imageUrl}`);
+    assert.equal(digest.bytes, buf.byteLength, `Byte count mismatch for ${img.imageUrl}`);
+    assert.equal(
+      digest.sha256,
+      crypto.createHash('sha256').update(buf).digest('hex'),
+      `SHA-256 mismatch for ${img.imageUrl}`,
+    );
   }
 });
 

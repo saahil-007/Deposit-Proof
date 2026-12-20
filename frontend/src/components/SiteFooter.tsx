@@ -25,8 +25,8 @@ export function SiteFooter() {
             <a href="/#integrity" className="hover:text-[#1A2233] whitespace-nowrap">
               Hash chain
             </a>
-            <Link to="/verify/demo-12b" className="hover:text-[#1A2233] whitespace-nowrap">
-              Sample verification
+            <Link to="/sample-reports" className="hover:text-[#1A2233] whitespace-nowrap">
+              Sample reports
             </Link>
             <Link to="/login" className="hover:text-[#1A2233] whitespace-nowrap">
               Sign in

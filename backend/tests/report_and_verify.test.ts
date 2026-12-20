@@ -302,10 +302,57 @@ test('Module 3 (MongoDB): diff calculation, PDF & share link generation, zero-PI
     assert.equal(serialized.includes(tenantName), false);
     assert.equal(serialized.includes(landlordName), false);
 
-    const sampleVerify = await requestJson(srv.baseUrl, 'GET', '/api/public/verify/demo-12b');
-    assert.equal(sampleVerify.status, 200);
-    assert.equal(sampleVerify.body.data.isSample, true);
-    assert.equal(sampleVerify.body.data.verification.valid, true);
+    const listSamples = await requestJson(srv.baseUrl, 'GET', '/api/public/sample-reports');
+    assert.equal(listSamples.status, 200);
+    assert.equal(listSamples.body.data.scenarios.length, 5);
+
+    const sampleDetail = await requestJson(
+      srv.baseUrl,
+      'GET',
+      '/api/public/sample-reports/demo-12b',
+    );
+    assert.equal(sampleDetail.status, 200);
+    assert.equal(sampleDetail.body.data.verification.valid, true);
+    assert.equal(sampleDetail.body.data.scenarios.length, 5);
+
+    const scenarioPdfRes = await fetch(`${srv.baseUrl}/api/public/sample-reports/demo-12b/pdf`);
+    assert.equal(scenarioPdfRes.status, 200);
+    assert.equal(scenarioPdfRes.headers.get('content-type'), 'application/pdf');
+    const scenarioPdfBuf = Buffer.from(await scenarioPdfRes.arrayBuffer());
+    assert.equal(scenarioPdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
+
+    const fullRefundVerify = await requestJson(
+      srv.baseUrl,
+      'GET',
+      '/api/public/sample-reports/scenario-full-refund',
+    );
+    assert.equal(fullRefundVerify.status, 200);
+    assert.equal(fullRefundVerify.body.data.analytics.outcomeTier, 'FULL_REFUND_SUPPORTED');
+    assert.equal(fullRefundVerify.body.data.analytics.estimatedHoldbackPaise, 0);
+
+    const tamperedScenario = await requestJson(
+      srv.baseUrl,
+      'GET',
+      '/api/public/sample-reports/scenario-tampered',
+    );
+    assert.equal(tamperedScenario.status, 200);
+    assert.equal(tamperedScenario.body.data.verification.valid, false);
+    assert.equal(tamperedScenario.body.data.verification.firstBrokenSeq, 3);
+
+    const deductionReceipt = await requestJson(
+      srv.baseUrl,
+      'GET',
+      '/api/public/sample-reports/scenario-deduction/receipt',
+    );
+    assert.equal(deductionReceipt.status, 200);
+    assert.equal(deductionReceipt.body.data.receipt.integrityValid, true);
+
+    const verifyRejectsSampleToken = await requestJson(
+      srv.baseUrl,
+      'GET',
+      '/api/public/verify/demo-12b',
+    );
+    assert.equal(verifyRejectsSampleToken.status, 404);
 
     // T-2: Tampering 1 field in MongoDB ledger entry breaks public verify & blocks new report generation
     await srv.db.ledgerEntries.updateOne(

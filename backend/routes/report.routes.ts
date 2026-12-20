@@ -24,6 +24,12 @@ export function createReportRouter(
     'Invalid verification token format.',
   );
 
+  const validateSampleToken = validateParam(
+    'token',
+    SHARE_TOKEN_PATTERN,
+    'Invalid sample report identifier.',
+  );
+
   router.get('/flats/:id/diff', requireAuth, validateFlatId, requireFlatMember, controller.diff);
   router.post(
     '/flats/:id/report',
@@ -46,7 +52,21 @@ export function createReportRouter(
     requireFlatMember,
     controller.receipt,
   );
+  router.get('/public/sample-reports', controller.sampleReportsList);
+  router.get('/public/sample-reports/:token', validateSampleToken, controller.sampleReportDetail);
+  router.get('/public/sample-reports/:token/pdf', validateSampleToken, controller.sampleReportPdf);
+  router.get(
+    '/public/sample-reports/:token/receipt',
+    validateSampleToken,
+    controller.sampleReportReceipt,
+  );
   router.get('/public/verify/:shareToken', validateShareToken, controller.publicVerify);
+  router.get('/public/verify/:shareToken/pdf', validateShareToken, controller.publicVerifyPdf);
+  router.get(
+    '/public/verify/:shareToken/receipt',
+    validateShareToken,
+    controller.publicVerifyReceipt,
+  );
 
   return router;
 }

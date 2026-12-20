@@ -16,7 +16,7 @@ MoveInSaathi solves rental security-deposit disputes caused by informal, easily 
 - **Dual-Party Phase Locks**: Both members must approve locking `MOVE_IN` (with zero pending items) before `MOVE_OUT` opens, and both must approve locking `MOVE_OUT` before final report issuance.
 - **Cascading Scores & Deposit Impact Analytics**: Every rating, photo selection, attestation, dispute, or move-out re-assessment updates live metrics—Move-In Condition (%), Move-Out Condition (%), Joint Consensus (%), Photo Coverage (%), Condition Shift, Indicative Refund vs. Under-Review Holdback (`₹`), and Per-Item Impact.
 - **Tamper-Evident Ledger Explorer & Integrity Verifier**: Inspect raw sequential entries (`seq`, `prevHash`, `hash`), trigger live chain + binary photo re-verification, and pinpoint the exact sequence number (`firstBrokenSeq`) if any record is tampered with.
-- **Signed PDF Report & Zero-PII Public Verification**: Downloads a multi-section A4 PDF diff report (`pdfkit` + QR code) and HMAC-SHA256 signed receipt JSON, plus a public `/verify/:shareToken` page (`/verify/demo-12b` built in) that conceals personal names, emails, and contact details.
+- **Signed PDF Report, Sample Archive & Zero-PII Public Verification**: Downloads a multi-section A4 PDF diff report (`pdfkit` + QR code) and HMAC-SHA256 signed receipt JSON, includes a dedicated [`/sample-reports`](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports) showcase page for generated scenario reports, and provides a public `/verify/:shareToken` verifier for generated flat links that conceals personal names, emails, and contact details.
 
 ---
 
@@ -77,14 +77,14 @@ flowchart LR
 │       ├── assets/images/      # Showcase and fixture reference JPEGs
 │       ├── components/         # AnalyticsConclusionPanel, PhotoPicker, ItemCard, DiffTable, etc.
 │       ├── context/            # AuthContext (cookie session)
-│       └── pages/              # Landing, Auth, Dashboard, CreateFlat, JoinInvite, Inspection, Ledger, Report, PublicVerify
+│       └── pages/              # Landing, Auth, Dashboard, CreateFlat, JoinInvite, Inspection, Ledger, Report, SampleReports, PublicVerify
 ├── backend/                    # Express API + Node 22 native TypeScript server
 │   ├── config/                 # Env loader & MongoDB collections/indexes
 │   ├── controllers/            # HTTP request/response handlers
 │   ├── middleware/             # JWT auth, flat membership, rate limits, NoSQL sanitization, error envelope
 │   ├── routes/                 # /api/auth, /api/flats, /api/invites, /api/public
-│   ├── scripts/                # seed.ts & tamper-demo.ts
-│   ├── services/               # Ledger chain transactions, inspection state, PDF/diff reports, photo uploads
+│   ├── scripts/                # seed.ts, tamper-demo.ts & generate-scenarios.ts
+│   ├── services/               # Ledger chain transactions, inspection state, detailed PDF/diff reports, photo uploads
 │   ├── storage/                # MongoBlobStorage & LocalDiskStorage
 │   ├── tests/                  # Integration tests (auth, flats, concurrency, uploads, reports)
 │   ├── app.ts                  # Express app factory & /api/health
@@ -92,13 +92,17 @@ flowchart LR
 ├── shared/                     # Isomorphic TypeScript logic shared by frontend & backend
 │   ├── diff.ts                 # Move-in vs. move-out diff & cascading score/holdback analytics
 │   ├── evidencePool.ts         # 72-photo real flat pool catalog & fixture matcher
+│   ├── evidencePoolMeta.ts     # Verified SHA-256 digests & byte counts for all 72 pool photos
 │   ├── hashchain.ts            # Deterministic canonical JSON & SHA-256 chain verifier
 │   ├── itemState.ts            # Event-sourced item state reducer
-│   ├── sampleDemo.ts           # Built-in public demo dataset (/verify/demo-12b)
+│   ├── sampleDemo.ts           # Landing preview ledger & diff dataset
+│   ├── scenarioReports.ts      # 5 complete hash-chained scenario report datasets
 │   ├── sha256.ts               # Pure SHA-256 helper
 │   └── validators.ts           # Shared Zod schemas
 ├── public/evidence-pool/       # 72 optimized JPEG inspection assets (30 move-in + 42 move-out)
-├── docs/screenshots/           # Application UI screenshots
+├── docs/
+│   ├── reports/                # Generated scenario PDFs, signed receipts & summary matrix
+│   └── screenshots/            # Application UI screenshots
 ├── Dockerfile                  # Non-root multi-stage Node 22 Alpine container
 ├── render.yaml                 # Render Free Web Service Blueprint
 └── package.json
@@ -173,12 +177,13 @@ npm run build
 npm start
 ```
 
-### Testing, Typechecking & Tamper Demonstration
+### Testing, Typechecking & Scenario Generation
 
 ```bash
-npm run lint          # Typechecks frontend/, backend/, and shared/ via tsc --noEmit
-npm test              # Runs 14 unit and MongoDB integration tests
-npm run demo:tamper   # Mutates one entry directly in MongoDB (dev only) to test chain failure detection
+npm run lint                # Typechecks frontend/, backend/, and shared/ via tsc --noEmit
+npm test                    # Runs 15 unit and MongoDB integration tests
+npm run generate:scenarios  # Regenerates all 5 scenario PDFs, signed receipts & summary in docs/reports/
+npm run demo:tamper         # Mutates one entry directly in MongoDB (dev only) to test chain failure detection
 ```
 
 To run the integration test suite directly against an external MongoDB URI:
@@ -205,16 +210,16 @@ TEST_MONGODB_URI="mongodb+srv://..." npm test
 ### 3. Condition Diff, Cascading Deposit Breakdown & PDF Report Generation
 ![Condition Diff and PDF Report](docs/screenshots/03-diff-report.png)
 
-### 4. Zero-PII Public Verification Page (`/verify/demo-12b`)
-![Public Verification Page](docs/screenshots/04-public-verify.png)
+### 4. Dedicated Sample & Scenario Reports Page (`/sample-reports`)
+![Sample Reports Page](docs/screenshots/04-public-verify.png)
 
 ### Quick 3-Minute Walkthrough
 
-1. Visit `/verify/demo-12b` for an instant read-only verification demo with cascading analytics and HMAC receipt status.
+1. Visit `/sample-reports` to inspect five pre-generated SHA-256 hash-chained scenario reports with downloadable A4 PDFs and signed receipts.
 2. Register two accounts (Tenant and Landlord in separate browser windows) or run `npm run seed`.
 3. Create a flat, open the generated `/join/:token` invite in the second browser, and accept to open `MOVE_IN_OPEN`.
 4. Add room fixtures from the 72-photo pool, watch the counterparty attest or dispute entries, and approve the move-in lock on both accounts.
-5. Start `MOVE_OUT_OPEN`, select post-tenancy after-states (e.g., degraded wall paint vs. restored kitchen counter), watch the score and refund/holdback breakdown update live, lock move-out, and download the signed PDF report.
+5. Start `MOVE_OUT_OPEN`, select post-tenancy after-states (e.g., degraded wall paint vs. restored kitchen counter), watch the score and refund/holdback breakdown update live, lock move-out, and download the signed PDF report or share its `/verify/:shareToken` link.
 
 ---
 
@@ -231,10 +236,29 @@ Code0 was used throughout the build as an iterative engineering pair—primarily
 
 ---
 
+## Sample & Scenario Reports
+
+All generated sample reports are showcased exclusively on the dedicated [`/sample-reports`](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports) page in the application. Each report is generated from a complete **SHA-256 hash-chained ledger** (`seq #1` through dual-party lock) backed by real verified JPEG evidence from [`public/evidence-pool/`](public/evidence-pool) and the shared scoring engine (`shared/diff.ts`). Every PDF includes a QR link, full `Head` / `Genesis` SHA-256 hashes, scoring methodology, embedded Before/After photo thumbnails with SHA-256 fingerprints, and the complete sequential ledger audit trail.
+
+See the full breakdown in [`docs/reports/SCENARIO_REPORTS_SUMMARY.md`](docs/reports/SCENARIO_REPORTS_SUMMARY.md).
+
+| Scenario | Property & Deposit | Outcome Tier & Score | Indicated Refund / Holdback | Chain Integrity | Sample Files & Live Route |
+| --- | --- | --- | --- | --- | --- |
+| **Flagship Sample (`demo-12b`)** | Flat 12B, Sea View Residency (₹1,50,000) | `DISPUTED_REVIEW_REQUIRED` (81.8%) | **₹1,41,750** / **₹8,250** (5.5%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/01-sample-demo-12b-mixed-disputed.pdf) · [Signed Receipt](docs/reports/01-sample-demo-12b-mixed-disputed.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=demo-12b) |
+| **Scenario A · Full Refund** | Flat 402, Emerald Courtyard (₹1,20,000) | `FULL_REFUND_SUPPORTED` (98%) | **₹1,20,000** / **₹0** (0%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/02-scenario-full-refund.pdf) · [Signed Receipt](docs/reports/02-scenario-full-refund.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-full-refund) |
+| **Scenario B · Minor Wear** | Flat 7C, Gulmohar Enclave (₹80,000) | `MINOR_WEAR_REVIEW` (84%) | **₹76,000** / **₹4,000** (5%) | `VALID` (32 entries, 12 photos) | [PDF Report](docs/reports/03-scenario-minor-wear.pdf) · [Signed Receipt](docs/reports/03-scenario-minor-wear.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-minor-wear) |
+| **Scenario C · Major Deduction & Revision** | Flat 18A, Skyline Crest (₹2,00,000) | `DEDUCTION_JUSTIFIED` (68%) | **₹1,26,000** / **₹74,000** (37%) | `VALID` (34 entries, 13 photos) | [PDF Report](docs/reports/04-scenario-deduction.pdf) · [Signed Receipt](docs/reports/04-scenario-deduction.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-deduction) |
+| **Scenario D · Tamper Alert** | Flat 504, Marina Heights (₹1,80,000) | `DEDUCTION_JUSTIFIED` (86% spoofed) | **₹1,60,200** / **₹19,800** (invalidated) | `BROKEN` at `#3` | [PDF Report](docs/reports/05-scenario-tampered-alert.pdf) · [Signed Receipt](docs/reports/05-scenario-tampered-alert.receipt.json) · [View Sample](https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports?report=scenario-tampered) |
+
+- **Sample Reports API Endpoints**: `GET /api/public/sample-reports`, `GET /api/public/sample-reports/:token`, `GET /api/public/sample-reports/:token/pdf`, and `GET /api/public/sample-reports/:token/receipt`.
+- **Public Verification API Endpoints (Real Flat Reports)**: `GET /api/public/verify/:shareToken`, `GET /api/public/verify/:shareToken/pdf`, and `GET /api/public/verify/:shareToken/receipt`.
+
+---
+
 ## Error Handling, Testing & Known Limitations
 
 - **Validation & API Error Format**: All inputs are validated via Zod (`shared/validators.ts`), file uploads inspect magic bytes via `file-type`, `$`-prefixed Mongo operators are stripped, and all errors return a uniform `{ error: { code, message, details? } }` payload (`400`–`429`).
-- **Automated Test Coverage**: `npm test` runs `14` unit and integration tests covering hash-chain tampering, concurrent appends, idempotency keys, upload MIME/size enforcement, author-attestation blocking (`403`), non-member isolation (`404`), cascading analytics, and public zero-PII verification.
+- **Automated Test Coverage**: `npm test` runs `15` unit and integration tests covering hash-chain tampering, concurrent appends, idempotency keys, upload MIME/size enforcement, author-attestation blocking (`403`), non-member isolation (`404`), cascading analytics, 72-photo SHA-256 file integrity, and public verification across all 5 sample reports and live flat reports.
 - **Known Limitations**:
   - Supports two parties (one tenant and one landlord) per flat in v1.
   - Holdback/refund figures are proportional indicators derived from condition scores rather than automated repair quotes or payment escrow.
@@ -244,8 +268,10 @@ Code0 was used throughout the build as an iterative engineering pair—primarily
 
 ## Demonstration & Links
 
-- **GitHub Repository:** `https://github.com/saahil-007/Deposit-Proof`
-- **Public Verification Route (Built-in Demo):** `/verify/demo-12b`
+- **GitHub Repository:** https://github.com/saahil-007/Deposit-Proof
+- **Live Shared Preview:** https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app
+- **Sample Reports Page:** https://ais-pre-ikfmylwhosylk6yf3qtmip-717082737485.asia-northeast1.run.app/sample-reports
+- **Scenario Reports Matrix:** [`docs/reports/SCENARIO_REPORTS_SUMMARY.md`](docs/reports/SCENARIO_REPORTS_SUMMARY.md)
 - **Health Check Route:** `/api/health`
 
 ---

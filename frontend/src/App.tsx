@@ -14,6 +14,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { PublicVerifyPage } from './pages/PublicVerifyPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ReportPage } from './pages/ReportPage';
+import { SampleReportsPage } from './pages/SampleReportsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -33,6 +34,8 @@ export default function App() {
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/join/:token" element={<JoinInvitePage />} />
+            <Route path="/sample-reports" element={<SampleReportsPage />} />
+            <Route path="/sample-reports/:token" element={<SampleReportsPage />} />
             <Route path="/verify/:shareToken" element={<PublicVerifyPage />} />
 
             <Route

@@ -6,6 +6,7 @@ export interface PhotoReference {
   sha256: string;
   mime: string;
   bytes: number;
+  imageUrl?: string;
 }
 
 export interface DerivedItemState extends PhaseItemState {

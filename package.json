@@ -17,7 +17,8 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test shared/*.test.ts backend/tests/*.test.ts",
     "seed": "tsx backend/scripts/seed.ts",
-    "demo:tamper": "tsx backend/scripts/tamper-demo.ts"
+    "demo:tamper": "tsx backend/scripts/tamper-demo.ts",
+    "generate:scenarios": "tsx backend/scripts/generate-scenarios.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

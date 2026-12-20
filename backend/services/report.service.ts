@@ -1,22 +1,15 @@
 import crypto from 'node:crypto';
-import PDFDocument from 'pdfkit';
-import QRCode from 'qrcode';
 import {
   computeInspectionAnalytics,
   diffPhases,
-  CONDITION_LABELS,
-  type InspectionAnalytics,
   type ItemDiffRow,
 } from '../../shared/diff.ts';
 import { buildAllPhaseItemStates, type PhotoReference } from '../../shared/itemState.ts';
 import {
-  SAMPLE_LEDGER_CHAIN,
-  SAMPLE_MOVE_IN_ITEMS,
-  SAMPLE_MOVE_OUT_ITEMS,
-  SAMPLE_PUBLIC_REPORT,
-} from '../../shared/sampleDemo.ts';
-import type { FlatStatus } from '../../shared/validators.ts';
-import type { AppDatabase, FlatDoc, ReportDoc } from '../config/db.ts';
+  getScenarioReportByToken,
+  listScenarioSummaries,
+} from '../../shared/scenarioReports.ts';
+import type { AppDatabase, ReportDoc } from '../config/db.ts';
 import type { AppConfig } from '../config/env.ts';
 import {
   generateRandomToken,
@@ -29,6 +22,10 @@ import { AppError } from '../lib/errors.ts';
 import type { StorageAdapter } from '../storage/localDisk.ts';
 import { verifyFlatLedger } from './inspection.service.ts';
 import { getAllLedgerEntries } from './ledger.service.ts';
+import {
+  buildDetailedReportPdfBuffer,
+  defaultResolvePublicPoolPhoto,
+} from './pdfReport.ts';
 
 function formatInrAscii(paise: number): string {
   const rupees = Math.round(paise / 100);
@@ -92,152 +89,6 @@ export async function getFlatDiff(db: AppDatabase, flatId: string) {
   };
 }
 
-async function buildReportPdfBuffer(params: {
-  flat: FlatDoc;
-  members: Array<{ name: string; role: string }>;
-  rows: ItemDiffRow[];
-  analytics: InspectionAnalytics;
-  headSeq: number;
-  headHash: string;
-  generatedAt: string;
-  verifyUrl: string;
-  checkedEntries: number;
-  checkedPhotos: number;
-}): Promise<Buffer> {
-  const qrBuffer = await QRCode.toBuffer(params.verifyUrl, {
-    width: 140,
-    margin: 1,
-  });
-
-  return new Promise<Buffer>((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 48, size: 'A4' });
-    const chunks: Buffer[] = [];
-    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
-
-    doc.fontSize(18).fillColor('#1A2233').text('MoveInSaathi — Flat Condition & Diff Report');
-    doc.moveDown(0.3);
-    doc
-      .fontSize(10)
-      .fillColor('#5B6677')
-      .text(`Generated ${new Date(params.generatedAt).toUTCString()}`);
-    doc.moveDown(1);
-
-    const topY = doc.y;
-    doc.fontSize(13).fillColor('#1A2233').text(params.flat.title, 48, topY, { width: 350 });
-    doc.fontSize(10).fillColor('#5B6677').text(params.flat.address, 48, doc.y + 4, { width: 350 });
-    doc.moveDown(0.5);
-    doc
-      .fillColor('#1A2233')
-      .text(`Security Deposit: ${formatInrAscii(params.flat.depositAmountPaise)}`, { width: 350 });
-    doc.text(
-      `Tenancy Start: ${new Date(params.flat.tenancyStartDate).toISOString().split('T')[0]}`,
-      { width: 350 },
-    );
-    doc.text(
-      `Parties: ${params.members.map((m) => `${m.name} (${m.role})`).join(' · ')}`,
-      { width: 350 },
-    );
-    doc.text(
-      `Chain Integrity: VALID (${params.checkedEntries} entries, ${params.checkedPhotos} photos)`,
-      { width: 350 },
-    );
-    doc.fontSize(9).fillColor('#5B6677').text(`Head #${params.headSeq}: ${params.headHash}`, {
-      width: 350,
-    });
-
-    doc.image(qrBuffer, 435, topY, { width: 105 });
-    doc
-      .fontSize(8)
-      .fillColor('#5B6677')
-      .text('Scan to verify live', 435, topY + 108, { width: 105, align: 'center' });
-
-    doc.y = Math.max(doc.y, topY + 130);
-    doc.moveDown(0.8);
-    doc.fontSize(9).fillColor('#1F4E79').text(`Verification URL: ${params.verifyUrl}`, { link: params.verifyUrl });
-    doc.moveDown(0.9);
-
-    const a = params.analytics;
-    const pdfSummary = a.conclusionSummary.replace(/₹/g, 'INR ');
-    doc.fontSize(12).fillColor('#1A2233').text('Inspection Scores & Handover Conclusion');
-    doc.moveDown(0.3);
-    doc
-      .fontSize(10)
-      .fillColor('#1F4E79')
-      .text(`Result: ${a.outcomeLabel} (Overall Score ${a.overallScorePct}%)`);
-    doc
-      .fontSize(9.5)
-      .fillColor('#1A2233')
-      .text(
-        `Move-In Score: ${a.moveInScorePct}%  |  Move-Out Score: ${
-          a.moveOutScorePct !== null ? `${a.moveOutScorePct}%` : 'N/A'
-        }  |  Consensus: ${a.consensusScorePct}%  |  Photo Coverage: ${a.evidenceCoveragePct}%`,
-      );
-    doc.text(
-      `Condition-Based Estimate: Refund ${formatInrAscii(a.estimatedRefundPaise)}  |  Under Review ${formatInrAscii(a.estimatedHoldbackPaise)} (${a.suggestedHoldbackPct}%)`,
-    );
-    doc.fontSize(9.5).fillColor('#5B6677').text(pdfSummary);
-    doc.text(`Recommended Next Step: ${a.recommendedAction}`);
-    doc.moveDown(0.9);
-
-    doc.fontSize(12).fillColor('#1A2233').text('Move-in vs. Move-out Condition Diff');
-    doc.moveDown(0.5);
-
-    for (const row of params.rows) {
-      if (doc.y > 700) {
-        doc.addPage();
-      }
-      const moveInText = `${CONDITION_LABELS[row.moveIn.condition]} (${row.moveIn.condition}/5)`;
-      const moveOutText = row.moveOut
-        ? `${CONDITION_LABELS[row.moveOut.condition]} (${row.moveOut.condition}/5)`
-        : 'Not assessed';
-      const deltaLabel =
-        row.status === 'DEGRADED'
-          ? `DEGRADED (${row.delta})`
-          : row.status === 'IMPROVED'
-            ? `IMPROVED (+${row.delta})`
-            : row.status;
-
-      doc
-        .fontSize(10.5)
-        .fillColor('#1A2233')
-        .text(`${row.room} — ${row.label}`, { continued: true })
-        .fillColor('#1F4E79')
-        .text(`   [${deltaLabel}${row.hasDispute ? ' · DISPUTED' : ''}]`);
-
-      doc
-        .fontSize(9.5)
-        .fillColor('#5B6677')
-        .text(`  Move-in: ${moveInText}${row.moveIn.notes ? ` — ${row.moveIn.notes}` : ''}`);
-      doc.text(
-        `  Move-out: ${moveOutText}${row.moveOut?.notes ? ` — ${row.moveOut.notes}` : ''}`,
-      );
-      if (row.moveIn.attestation === 'DISPUTED' && row.moveIn.disputeComment) {
-        doc
-          .fillColor('#B3261E')
-          .text(`  Move-in Dispute Note: ${row.moveIn.disputeComment}`);
-      }
-      if (row.moveOut?.attestation === 'DISPUTED' && row.moveOut.disputeComment) {
-        doc
-          .fillColor('#B3261E')
-          .text(`  Move-out Dispute Note: ${row.moveOut.disputeComment}`);
-      }
-      doc.moveDown(0.55);
-    }
-
-    doc.moveDown(1);
-    doc
-      .fontSize(8.5)
-      .fillColor('#5B6677')
-      .text(
-        'Disclaimer: MoveInSaathi is an evidence aid for documenting rental flat condition. It is not a legal instrument, escrow service, or substitute for legal advice.',
-      );
-
-    doc.end();
-  });
-}
-
 export async function generateFlatReport(
   db: AppDatabase,
   storage: StorageAdapter,
@@ -268,6 +119,7 @@ export async function generateFlatReport(
   }
 
   const diff = await getFlatDiff(db, flatId);
+  const entries = await getAllLedgerEntries(db, flatId);
   const memberIds = flat.members.map((m) => m.userId);
   const userDocs = memberIds.length
     ? await db.users.findMany({ _id: { $in: memberIds } })
@@ -285,23 +137,6 @@ export async function generateFlatReport(
   const shareExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   const verifyUrl = `${config.appBaseUrl}/verify/${rawShareToken}`;
 
-  const pdfBuffer = await buildReportPdfBuffer({
-    flat,
-    members,
-    rows: diff.rows,
-    analytics: diff.analytics,
-    headSeq: verification.headSeq,
-    headHash: verification.headHash,
-    generatedAt,
-    verifyUrl,
-    checkedEntries: verification.checkedEntries,
-    checkedPhotos: verification.checkedPhotos,
-  });
-
-  const pdfSha256 = sha256Buffer(pdfBuffer);
-  const pdfStorageKey = `${flatId}/reports/${reportId}.pdf`;
-  await storage.put(pdfStorageKey, pdfBuffer);
-
   const receiptSignature = signReceipt(
     {
       flatId,
@@ -311,6 +146,35 @@ export async function generateFlatReport(
     },
     config.receiptSecret,
   );
+
+  const tenancyStart = new Date(flat.tenancyStartDate).toISOString().split('T')[0];
+  const pdfBuffer = await buildDetailedReportPdfBuffer({
+    flatId,
+    flatTitle: flat.title,
+    address: flat.address,
+    tenancyPeriod: `From ${tenancyStart}`,
+    depositAmountPaise: flat.depositAmountPaise,
+    status: flat.status,
+    members,
+    rows: diff.rows,
+    analytics: diff.analytics,
+    verification,
+    receiptSignature,
+    receiptValid: true,
+    generatedAt,
+    verifyUrl,
+    photosByItemId: diff.photosByItemId,
+    entries,
+    resolvePhotoBuffer: async (photo) => {
+      const upload = await db.uploads.findOne({ _id: photo.uploadId, flatId });
+      if (!upload) return null;
+      return storage.get(upload.storageKey);
+    },
+  });
+
+  const pdfSha256 = sha256Buffer(pdfBuffer);
+  const pdfStorageKey = `${flatId}/reports/${reportId}.pdf`;
+  await storage.put(pdfStorageKey, pdfBuffer);
 
   await db.runInTransactionWithRetry(async (session) => {
     const reportDoc: ReportDoc = {
@@ -409,49 +273,104 @@ export async function buildSignedReceipt(db: AppDatabase, config: AppConfig, fla
   };
 }
 
+export function listSampleReports() {
+  return {
+    scenarios: listScenarioSummaries(),
+  };
+}
+
+export function getSampleReportDetail(rawToken: string) {
+  const scenario = getScenarioReportByToken(rawToken);
+  if (!scenario) {
+    throw new AppError(404, 'NOT_FOUND', 'Sample report not found.');
+  }
+  return {
+    shareToken: scenario.shareToken,
+    scenarioBadge: scenario.scenarioBadge,
+    scenarioDescription: scenario.scenarioDescription,
+    pdfFilename: scenario.pdfFilename,
+    scenarios: listScenarioSummaries(),
+    flatTitle: scenario.flatTitle,
+    locality: scenario.locality,
+    tenancyPeriod: scenario.tenancyPeriod,
+    depositAmountPaise: scenario.depositAmountPaise,
+    status: scenario.status,
+    generatedAt: scenario.generatedAt,
+    receiptSignature: scenario.receiptSignature,
+    verification: scenario.verification,
+    receiptValid: scenario.receiptValid,
+    summary: scenario.summary,
+    analytics: scenario.analytics,
+    diff: scenario.diff,
+    photosByItemId: scenario.photosByItemId,
+    ledgerTrail: scenario.ledgerTrail,
+  };
+}
+
+export async function getSampleReportPdfBuffer(
+  config: AppConfig,
+  rawToken: string,
+): Promise<{ buffer: Buffer; filename: string }> {
+  const scenario = getScenarioReportByToken(rawToken);
+  if (!scenario) {
+    throw new AppError(404, 'NOT_FOUND', 'Sample report not found.');
+  }
+  const buffer = await buildDetailedReportPdfBuffer({
+    reportTitle: `MoveInSaathi - ${scenario.scenarioBadge}`,
+    scenarioBadge: scenario.scenarioBadge,
+    scenarioDescription: scenario.scenarioDescription,
+    flatId: scenario.flatId,
+    flatTitle: scenario.flatTitle,
+    address: scenario.fullAddress,
+    tenancyPeriod: scenario.tenancyPeriod,
+    depositAmountPaise: scenario.depositAmountPaise,
+    status: scenario.status,
+    members: [
+      { name: 'Tenant (Anonymized Demo Party)', role: 'tenant' },
+      { name: 'Landlord (Anonymized Demo Party)', role: 'landlord' },
+    ],
+    rows: scenario.diff,
+    analytics: scenario.analytics,
+    verification: scenario.verification,
+    receiptSignature: scenario.receiptSignature,
+    receiptValid: scenario.receiptValid,
+    generatedAt: scenario.generatedAt,
+    verifyUrl: `${config.appBaseUrl}/sample-reports?report=${scenario.shareToken}`,
+    photosByItemId: scenario.photosByItemId,
+    entries: scenario.entries,
+    resolvePhotoBuffer: defaultResolvePublicPoolPhoto,
+  });
+  return { buffer, filename: scenario.pdfFilename };
+}
+
+export function getSampleReportReceipt(rawToken: string) {
+  const scenario = getScenarioReportByToken(rawToken);
+  if (!scenario) {
+    throw new AppError(404, 'NOT_FOUND', 'Sample report not found.');
+  }
+  return {
+    isSample: true,
+    shareToken: scenario.shareToken,
+    flatId: scenario.flatId,
+    flatTitle: scenario.flatTitle,
+    headSeq: scenario.verification.headSeq,
+    headHash: scenario.verification.headHash,
+    generatedAt: scenario.generatedAt,
+    status: scenario.status,
+    integrityValid: scenario.verification.valid,
+    firstBrokenSeq: scenario.verification.firstBrokenSeq,
+    algorithm: 'SHA256-COMMITMENT-DEMO-V1',
+    signature: scenario.receiptSignature,
+    receiptValid: scenario.receiptValid,
+  };
+}
+
 export async function getPublicVerifyReport(
   db: AppDatabase | null,
   storage: StorageAdapter,
   config: AppConfig,
   rawShareToken: string,
 ) {
-  if (rawShareToken === SAMPLE_PUBLIC_REPORT.shareToken) {
-    const sampleHead = SAMPLE_LEDGER_CHAIN[SAMPLE_LEDGER_CHAIN.length - 1];
-    const sampleDiff = diffPhases(SAMPLE_MOVE_IN_ITEMS, SAMPLE_MOVE_OUT_ITEMS);
-    const sampleAnalytics = computeInspectionAnalytics(
-      sampleDiff,
-      SAMPLE_PUBLIC_REPORT.depositAmountPaise,
-      { mode: 'MOVE_OUT_DIFF' },
-    );
-
-    return {
-      isSample: true,
-      flatTitle: SAMPLE_PUBLIC_REPORT.flatTitle,
-      locality: SAMPLE_PUBLIC_REPORT.locality,
-      tenancyPeriod: SAMPLE_PUBLIC_REPORT.tenancyPeriod,
-      depositAmountPaise: SAMPLE_PUBLIC_REPORT.depositAmountPaise,
-      status: 'CLOSED' as FlatStatus,
-      generatedAt: SAMPLE_PUBLIC_REPORT.generatedAt,
-      shareExpiresAt: null,
-      pdfSha256: null,
-      receiptSignature: SAMPLE_PUBLIC_REPORT.receiptSignature,
-      verification: {
-        valid: true,
-        checkedEntries: SAMPLE_LEDGER_CHAIN.length,
-        checkedPhotos: 0,
-        firstBrokenSeq: null,
-        reason: null,
-        headSeq: sampleHead.seq,
-        headHash: sampleHead.hash,
-        statusConsistent: true,
-      },
-      receiptValid: true,
-      summary: summarizeDiffRows(sampleDiff),
-      analytics: sampleAnalytics,
-      diff: sampleDiff,
-    };
-  }
-
   if (!db) {
     throw new AppError(
       503,
@@ -525,10 +444,7 @@ export async function getPublicVerifyReport(
   );
 
   return {
-    isSample: false,
     flatTitle: flat.title,
-    locality: null,
-    tenancyPeriod: null,
     depositAmountPaise: flat.depositAmountPaise,
     status: flat.status,
     generatedAt: report.createdAt,
@@ -540,5 +456,66 @@ export async function getPublicVerifyReport(
     summary: diff.summary,
     analytics: diff.analytics,
     diff: sanitizedDiff,
+  };
+}
+
+export async function getPublicVerifyPdfBuffer(
+  db: AppDatabase | null,
+  storage: StorageAdapter,
+  rawShareToken: string,
+): Promise<{ buffer: Buffer; filename: string }> {
+  if (!db) {
+    throw new AppError(
+      503,
+      'SERVICE_UNAVAILABLE',
+      'MongoDB is not connected. Set MONGODB_URI in your environment secrets and restart the server.',
+    );
+  }
+
+  const tokenHash = hashToken(rawShareToken);
+  const report = await db.reports.findOne({ shareTokenHash: tokenHash });
+  if (!report) {
+    throw new AppError(404, 'NOT_FOUND', 'Verification link not found.');
+  }
+  if (Date.parse(report.shareExpiresAt) <= Date.now()) {
+    throw new AppError(410, 'GONE', 'This verification link has expired.');
+  }
+
+  const buffer = await storage.get(report.pdfStorageKey);
+  return {
+    buffer,
+    filename: `moveinsaathi-${report.flatId.slice(0, 8)}.pdf`,
+  };
+}
+
+export async function getPublicVerifyReceipt(
+  db: AppDatabase | null,
+  rawShareToken: string,
+) {
+  if (!db) {
+    throw new AppError(
+      503,
+      'SERVICE_UNAVAILABLE',
+      'MongoDB is not connected.',
+    );
+  }
+
+  const tokenHash = hashToken(rawShareToken);
+  const report = await db.reports.findOne({ shareTokenHash: tokenHash });
+  if (!report) {
+    throw new AppError(404, 'NOT_FOUND', 'Verification link not found.');
+  }
+  if (Date.parse(report.shareExpiresAt) <= Date.now()) {
+    throw new AppError(410, 'GONE', 'This verification link has expired.');
+  }
+
+  return {
+    flatId: report.flatId,
+    headSeq: report.headSeq,
+    headHash: report.headHash,
+    generatedAt: report.createdAt,
+    algorithm: 'HMAC-SHA256',
+    signature: report.receiptSignature,
+    pdfSha256: report.pdfSha256,
   };
 }

@@ -86,7 +86,7 @@ export function LandingPage() {
     e.preventDefault();
     const cleaned = tokenInput.trim();
     if (!cleaned) {
-      setTokenError('Enter a share token (for example, demo-12b) to verify a report.');
+      setTokenError('Enter a report share token to verify a report.');
       return;
     }
     setTokenError('');
@@ -333,7 +333,7 @@ export function LandingPage() {
                           setTokenInput(e.target.value);
                           if (tokenError) setTokenError('');
                         }}
-                        placeholder="e.g. demo-12b"
+                        placeholder="Paste report share token"
                         aria-invalid={tokenError ? 'true' : 'false'}
                         aria-describedby="share-token-help"
                         className="min-h-[44px] flex-1 rounded-[6px] border border-[#D8DEE8] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#1A2233] placeholder:text-[#5B6677]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F4E79]"
@@ -351,13 +351,7 @@ export function LandingPage() {
                       </p>
                     )}
                     <p id="share-token-help" className="text-xs text-[#5B6677]">
-                      Try the sample report:{' '}
-                      <Link
-                        to="/verify/demo-12b"
-                        className="font-medium text-[#1F4E79] underline underline-offset-2 hover:text-[#173B5C]"
-                      >
-                        Open demo-12b verification
-                      </Link>
+                      Share tokens are generated from a locked move-out flat report page.
                     </p>
                   </form>
                 </div>

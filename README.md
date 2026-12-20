@@ -2,86 +2,124 @@
 
 **A tamper-evident, two-party move-in and move-out flat condition ledger.**
 
-MoveInSaathi helps landlords and tenants document rental flat conditions jointly at move-in and move-out. Every room inspection, uploaded photo, counterparty attestation, dispute note, and phase lock is appended to a **SHA-256 hash-chained ledger** persisted in **MongoDB**, preventing silent backdating or unilateral edits.
+MoveInSaathi solves rental security-deposit disputes caused by informal, easily altered chat screenshots. Both the tenant and landlord jointly document a flat's fixtures at move-in and move-out, verify every entry through mutual attestation or dispute, and lock every change into a **SHA-256 hash-chained ledger** backed by **MongoDB**. At handover, the app produces a cascading condition-score breakdown, an indicative deposit refund/holdback summary, a signed A4 PDF report with an embedded QR code, and a zero-PII public verification link.
 
-> **Disclaimer:** MoveInSaathi is an evidence aid for documenting rental flat condition. It is not a legal instrument, escrow service, or substitute for legal advice.
-
----
-
-## Key Capabilities
-
-- **Two-Party Joint Onboarding**: Create a flat ledger (title, address, tenancy start date, security deposit in ₹) and share a one-time expiring invite link with your landlord or tenant.
-- **Immutable Inspection Phases**: Record room-by-room items (`1–5` condition rating, notes, and up to 6 JPEG/PNG/WebP photos). Each entry must be **Attested** or **Disputed** by the counterparty; revisions append superseding entries without erasing prior history.
-- **Dual-Party Phase Locks**: Both parties must approve locking `MOVE_IN` before `MOVE_OUT` begins, and both must lock `MOVE_OUT` before final report generation.
-- **Tamper-Evident SHA-256 Hash Chain & Photo Hashing**: Canonical JSON entries link sequentially (`seq`, `prevHash`, `hash`), and uploaded photos are hashed (`SHA-256`) at upload and re-verified on demand.
-- **Persistent MongoDB Binary Storage**: Uploaded photos and generated PDF reports are stored in MongoDB (`stored_files`) by default so containers stay completely stateless across free-tier restarts and sleeps.
-- **Signed Diff PDF & Zero-PII Public Verification**: Generates a downloadable A4 PDF diff report (`DEGRADED`, `UNCHANGED`, `IMPROVED`, `NOT_ASSESSED`) with an embedded QR code and HMAC-SHA256 verification receipt (`/verify/:token` hides names, emails, and contact details).
+> **Evidence-Aid Notice:** MoveInSaathi documents property condition evidence signed by both parties. It is not a legal contract, escrow service, or substitute for legal advice.
 
 ---
 
-## Repository Structure
+## Features and Functionality
+
+- **Role-Scoped Two-Party Onboarding**: Either party creates a flat ledger (property title, address, tenancy start date, security deposit in `₹`) and generates a one-time expiring invite link (`/join/:token`) for the counterparty.
+- **72-Photo Real Flat Inspection Pool + Camera/File Uploads**: During move-in and move-out, inspect 6 core room fixture categories (`Wall Paint`, `Kitchen & Sink`, `Bathroom & Geyser`, `Wardrobe & Floor`, `Balcony & Grille`, `Fan & Main Door`) using 30 realistic move-in baseline photos, 7 distinct move-out after-states per fixture (42 post-tenancy photos), or custom JPEG/PNG/WebP uploads (up to 6 photos, 5 MB each, verified by magic bytes and SHA-256 hashed on upload).
+- **Counterparty Attestation, Disputes & Append-Only Corrections**: Every recorded item stays `PENDING` until the counterparty marks it `ATTESTED` or `DISPUTED` with a reason. Corrections append a new superseding entry (`supersedesSeq`) without overwriting or deleting history.
+- **Dual-Party Phase Locks**: Both members must approve locking `MOVE_IN` (with zero pending items) before `MOVE_OUT` opens, and both must approve locking `MOVE_OUT` before final report issuance.
+- **Cascading Scores & Deposit Impact Analytics**: Every rating, photo selection, attestation, dispute, or move-out re-assessment updates live metrics—Move-In Condition (%), Move-Out Condition (%), Joint Consensus (%), Photo Coverage (%), Condition Shift, Indicative Refund vs. Under-Review Holdback (`₹`), and Per-Item Impact.
+- **Tamper-Evident Ledger Explorer & Integrity Verifier**: Inspect raw sequential entries (`seq`, `prevHash`, `hash`), trigger live chain + binary photo re-verification, and pinpoint the exact sequence number (`firstBrokenSeq`) if any record is tampered with.
+- **Signed PDF Report & Zero-PII Public Verification**: Downloads a multi-section A4 PDF diff report (`pdfkit` + QR code) and HMAC-SHA256 signed receipt JSON, plus a public `/verify/:shareToken` page (`/verify/demo-12b` built in) that conceals personal names, emails, and contact details.
+
+---
+
+## Technologies Used
+
+| Layer | Technologies |
+| --- | --- |
+| **Frontend** | React 19, TypeScript, Vite 8, React Router v7, TanStack Query v5, Tailwind CSS v4, Lucide Icons |
+| **Backend** | Node.js 22 (native TypeScript), Express 4, Zod, Multer, `file-type`, PDFKit, QRCode, Helmet, Cookie-Parser, `express-rate-limit` |
+| **Database & Storage** | MongoDB (`mongodb` v7 official driver) with transactions & `stored_files` binary storage (plus `LocalDiskStorage` option) |
+| **Security & Integrity** | `scrypt` password hashing, `HttpOnly` JWT cookies, Origin/CSRF verification, canonical JSON + SHA-256 hash chain, HMAC-SHA256 receipts |
+| **Testing & CI** | Node built-in test runner (`tsx --test`), TypeScript (`tsc --noEmit`), GitHub Actions CI |
+
+---
+
+## Application Architecture
+
+MoveInSaathi compiles into a **single-origin full-stack application** where Express serves both `/api/*` endpoints and the compiled Vite React bundle (`dist/`). This keeps authentication cookies strictly same-origin with zero CORS friction and requires only one URL in deployment.
+
+```mermaid
+flowchart LR
+    subgraph Client["React 19 + Vite SPA (frontend/)"]
+        Pages["Pages & Inspection Workspace"]
+        Pool["72-Photo Evidence Pool & Camera Upload"]
+        TQ["TanStack Query Cache & Optimistic UI"]
+    end
+
+    subgraph Shared["Isomorphic Pure Modules (shared/)"]
+        HC["hashchain.ts (Canonical JSON + SHA-256)"]
+        IS["itemState.ts & diff.ts (State + Cascading Scores)"]
+        VAL["validators.ts (Zod Schemas)"]
+    end
+
+    subgraph Server["Node.js + Express API (backend/)"]
+        MW["Middleware (Auth Cookie, Membership, Rate Limit, NoSQL Sanitize)"]
+        CTL["Controllers & Routes"]
+        SVC["Services (Ledger, Inspection, Report, Upload, Auth)"]
+        ST["Storage Adapter (MongoBlobStorage / LocalDiskStorage)"]
+    end
+
+    DB[("MongoDB\nusers · flats · ledger_entries\nuploads · reports · stored_files")]
+
+    Pages --> Pool --> TQ
+    TQ -->|"/api/* JSON & Multipart"| MW --> CTL --> SVC
+    SVC --> Shared
+    SVC --> DB
+    SVC --> ST --> DB
+```
+
+### Directory Structure
 
 ```text
 .
-├── frontend/                   # React 19 + Vite + Tailwind CSS v4 client
+├── frontend/                   # React 19 + Vite + Tailwind CSS v4 frontend
 │   ├── index.html
-│   ├── tsconfig.json
 │   └── src/
-│       ├── api/                # Typed fetch wrapper for /api/*
-│       ├── assets/images/      # Bundled flat condition showcase & seed photos
-│       ├── components/         # UI shell, ledger tamper preview, diff tables
-│       ├── context/            # Auth session provider
-│       ├── data/               # Landing page showcase & hero photo rows
-│       └── pages/              # Landing, auth, dashboard, workspace, verify
+│       ├── api/                # Typed fetch wrapper & DTO types
+│       ├── assets/images/      # Showcase and fixture reference JPEGs
+│       ├── components/         # AnalyticsConclusionPanel, PhotoPicker, ItemCard, DiffTable, etc.
+│       ├── context/            # AuthContext (cookie session)
+│       └── pages/              # Landing, Auth, Dashboard, CreateFlat, JoinInvite, Inspection, Ledger, Report, PublicVerify
 ├── backend/                    # Express API + Node 22 native TypeScript server
-│   ├── config/                 # Env parsing & MongoDB connection + indexes
-│   ├── controllers/            # HTTP controllers
-│   ├── middleware/             # JWT cookie auth, membership, rate limits, validation
-│   ├── routes/                 # /api/auth, /api/flats, /api/uploads, /api/reports
+│   ├── config/                 # Env loader & MongoDB collections/indexes
+│   ├── controllers/            # HTTP request/response handlers
+│   ├── middleware/             # JWT auth, flat membership, rate limits, NoSQL sanitization, error envelope
+│   ├── routes/                 # /api/auth, /api/flats, /api/invites, /api/public
 │   ├── scripts/                # seed.ts & tamper-demo.ts
-│   ├── services/               # Ledger chain, inspection, diff PDF, auth, uploads
-│   ├── storage/                # MongoBlobStorage (default) & LocalDiskStorage
-│   ├── tests/                  # Integration tests (memory harness or TEST_MONGODB_URI)
+│   ├── services/               # Ledger chain transactions, inspection state, PDF/diff reports, photo uploads
+│   ├── storage/                # MongoBlobStorage & LocalDiskStorage
+│   ├── tests/                  # Integration tests (auth, flats, concurrency, uploads, reports)
 │   ├── app.ts                  # Express app factory & /api/health
-│   └── server.ts               # Serves /api/* + Vite (dev) or dist/ (production)
-├── shared/                     # Pure isomorphic TypeScript shared by frontend & backend
-│   ├── diff.ts                 # Move-in vs. move-out item comparison
+│   └── server.ts               # Serves /api/* + Vite middleware (dev) or dist/ (prod)
+├── shared/                     # Isomorphic TypeScript logic shared by frontend & backend
+│   ├── diff.ts                 # Move-in vs. move-out diff & cascading score/holdback analytics
+│   ├── evidencePool.ts         # 72-photo real flat pool catalog & fixture matcher
 │   ├── hashchain.ts            # Deterministic canonical JSON & SHA-256 chain verifier
-│   ├── itemState.ts            # Phase item state reducer
-│   ├── sampleDemo.ts           # Built-in public demo chain (/verify/demo-12b)
-│   ├── sha256.ts               # Pure JS SHA-256 for browser + Node parity
+│   ├── itemState.ts            # Event-sourced item state reducer
+│   ├── sampleDemo.ts           # Built-in public demo dataset (/verify/demo-12b)
+│   ├── sha256.ts               # Pure SHA-256 helper
 │   └── validators.ts           # Shared Zod schemas
-├── .github/workflows/ci.yml    # GitHub Actions CI (typecheck, tests, build)
+├── public/evidence-pool/       # 72 optimized JPEG inspection assets (30 move-in + 42 move-out)
+├── docs/screenshots/           # Application UI screenshots
 ├── Dockerfile                  # Non-root multi-stage Node 22 Alpine container
 ├── render.yaml                 # Render Free Web Service Blueprint
-├── package.json
-└── vite.config.ts
+└── package.json
 ```
 
 ---
 
-## Architecture Note: Single-Origin, Minimal Subdomains
+## Setup and Installation Instructions
 
-Because `backend/server.ts` serves both the `/api/*` endpoints **and** the compiled React frontend (`dist/`) from one Express process, you **do not need separate `app.` and `api.` subdomains** or cross-origin proxies:
+### Prerequisites
 
-- **1 URL total** (works on a single platform subdomain or your root custom domain)
-- **Zero CORS configuration issues**
-- **Same-origin `HttpOnly` cookie sessions** work reliably across mobile and desktop browsers
+- **Node.js `>= 22.18.0`** (uses native Node TypeScript stripping for production startup)
+- **MongoDB** (a free [MongoDB Atlas `M0`](https://www.mongodb.com/atlas) cluster or local MongoDB replica set)
 
----
+### Installation
 
-## Prerequisites
-
-- **Node.js `>= 22.18.0`** (uses native Node TypeScript type-stripping for `node backend/server.ts`)
-- **MongoDB** (a free [MongoDB Atlas `M0`](https://www.mongodb.com/atlas) cluster works out of the box)
-
----
-
-## Local Development
-
-1. **Install dependencies**
+1. **Clone the repository and install dependencies**
 
    ```bash
+   git clone https://github.com/saahil-007/Deposit-Proof.git
+   cd Deposit-Proof
    npm install
    ```
 
@@ -91,153 +129,127 @@ Because `backend/server.ts` serves both the `/api/*` endpoints **and** the compi
    cp .env.example .env
    ```
 
-   Edit `.env` and set at least:
-   - `MONGODB_URI` — your MongoDB Atlas or local MongoDB connection string
-   - `JWT_SECRET` — random 32+ character string (e.g., `openssl rand -hex 32`)
-   - `RECEIPT_SECRET` — random 32+ character string (e.g., `openssl rand -hex 32`)
+   Update `.env` with your MongoDB connection string and signing secrets:
 
-3. **Start the development server**
-
-   ```bash
-   npm run dev
+   ```env
+   NODE_ENV="development"
+   PORT=3000
+   APP_URL="http://localhost:3000"
+   CLIENT_ORIGIN="http://localhost:3000"
+   MONGODB_URI="mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority"
+   MONGODB_DB_NAME="deposit_proof"
+   JWT_SECRET="<run: openssl rand -hex 32>"
+   RECEIPT_SECRET="<run: openssl rand -hex 32>"
+   UPLOAD_STORAGE="auto"
    ```
-
-   Open `http://localhost:3000`.
-
-4. **Optional: Seed demo accounts & flat ledger**
-
-   ```bash
-   npm run seed
-   ```
-
-   Demo credentials created in MongoDB:
-   - **Tenant:** `aarav@depositproof.demo` / `DemoPass123!`
-   - **Landlord:** `priya@depositproof.demo` / `DemoPass123!`
 
 ---
 
-## Scripts
+## Instructions to Run the Application
 
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Starts Express API + Vite dev middleware on port `3000` |
-| `npm run build` | Builds the React frontend into `dist/` |
-| `npm start` | Runs the production server (`node backend/server.ts`) |
-| `npm run lint` | Runs `tsc --noEmit` across `frontend/`, `backend/`, and `shared/` |
-| `npm test` | Runs shared unit tests and backend integration tests (`9` test suites) |
-| `npm run seed` | Seeds a sample flat (`Flat 12B, Sea View Residency`) into MongoDB |
-| `npm run demo:tamper` | Mutates an entry in MongoDB (dev only) to demonstrate chain tamper detection |
+### Development Mode
 
-To run integration tests against a real MongoDB instance instead of the built-in in-memory harness:
+Starts the Express API and Vite React dev middleware together on `http://localhost:3000`:
+
+```bash
+npm run dev
+```
+
+### Seed Sample Data (Optional)
+
+Creates a complete demo flat (`Flat 12B, Sea View Residency`) and two demo accounts in MongoDB:
+
+```bash
+npm run seed
+```
+
+- **Tenant:** `aarav@depositproof.demo` / `DemoPass123!`
+- **Landlord:** `priya@depositproof.demo` / `DemoPass123!`
+
+### Production Build & Start
+
+```bash
+npm run build
+npm start
+```
+
+### Testing, Typechecking & Tamper Demonstration
+
+```bash
+npm run lint          # Typechecks frontend/, backend/, and shared/ via tsc --noEmit
+npm test              # Runs 14 unit and MongoDB integration tests
+npm run demo:tamper   # Mutates one entry directly in MongoDB (dev only) to test chain failure detection
+```
+
+To run the integration test suite directly against an external MongoDB URI:
 
 ```bash
 TEST_MONGODB_URI="mongodb+srv://..." npm test
 ```
 
----
+### Free Single-URL Hosting (Render / Koyeb / Docker)
 
-## Free Non-Vercel Hosting (Single Origin, Minimal Subdomains)
-
-All options below host the **entire full-stack app on one URL** and pair cleanly with a **free MongoDB Atlas `M0` (512 MB)** database.
-
-### Step 0: Provision Free MongoDB Atlas (Required Once)
-
-1. Create a free **`M0` cluster** at [MongoDB Atlas](https://www.mongodb.com/atlas).
-2. Create a database user with **Read and write to any database** permissions.
-3. Under **Network Access**, allow access from your host's outbound IPs (or `0.0.0.0/0` for dynamic free PaaS containers).
-4. Copy the driver connection string (`mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority`).
+- **Render (`render.yaml`)**: Create a new **Blueprint** from the GitHub repo, supply `MONGODB_URI`, and deploy (`RENDER_EXTERNAL_URL`, `JWT_SECRET`, and `RECEIPT_SECRET` are handled automatically).
+- **Docker / Koyeb / Hugging Face Spaces**: Build with the included `Dockerfile` (`UPLOAD_STORAGE=mongo`, `PORT=3000`, `MONGODB_URI`, `JWT_SECRET`, `RECEIPT_SECRET`). Because `UPLOAD_STORAGE=mongo` stores photos and PDFs in MongoDB (`stored_files`), stateless free-tier restarts never lose evidence.
 
 ---
 
-### Option 1: Render (Free Web Service via `render.yaml`) — *1 URL, Zero Config*
+## Screenshots and Demonstration
 
-Render spins up the full app from `render.yaml` on a single `https://<your-app>.onrender.com` URL (or 1 custom domain with free TLS).
+### 1. Landing Page & Interactive Evidence Showcase
+![MoveInSaathi Landing Page](docs/screenshots/01-landing.png)
 
-1. Push this repository to GitHub.
-2. Open [Render Dashboard](https://dashboard.render.com/) → **New +** → **Blueprint** and select your repo.
-3. When prompted, paste your `MONGODB_URI` (`JWT_SECRET` and `RECEIPT_SECRET` are auto-generated by `render.yaml`).
-4. Deploy. Health checks hit `/api/health`, and `RENDER_EXTERNAL_URL` is auto-detected for invite and QR verification links.
+### 2. Move-In Inspection with 72-Photo Evidence Pool & SHA-256 Hashing
+![Move-In Inspection and 72-Photo Pool](docs/screenshots/02-inspection-pool.png)
 
-> **Free-tier note:** Render free instances spin down after 15 minutes of inactivity (~30s wake-up). Uploaded photos and generated PDFs are stored in MongoDB (`UPLOAD_STORAGE=mongo`), so no data or evidence is lost on spin-down.
+### 3. Condition Diff, Cascading Deposit Breakdown & PDF Report Generation
+![Condition Diff and PDF Report](docs/screenshots/03-diff-report.png)
 
----
+### 4. Zero-PII Public Verification Page (`/verify/demo-12b`)
+![Public Verification Page](docs/screenshots/04-public-verify.png)
 
-### Option 2: Koyeb (Free Eco Service via GitHub or `Dockerfile`) — *1 URL*
+### Quick 3-Minute Walkthrough
 
-Koyeb provides a free Eco web service with no credit card required for basic deployments on a single `https://<app>-<org>.koyeb.app` URL.
-
-1. Push this repo to GitHub.
-2. In Koyeb → **Create Web Service** → choose **GitHub** (select **Docker** builder using the included `Dockerfile`).
-3. Set environment variables:
-   - `NODE_ENV=production`
-   - `PORT=3000`
-   - `MONGODB_URI=<your-atlas-uri>`
-   - `UPLOAD_STORAGE=mongo`
-   - `JWT_SECRET=<random-hex>`
-   - `RECEIPT_SECRET=<random-hex>`
-4. Deploy. Koyeb exposes `KOYEB_PUBLIC_DOMAIN`, which MoveInSaathi detects automatically.
+1. Visit `/verify/demo-12b` for an instant read-only verification demo with cascading analytics and HMAC receipt status.
+2. Register two accounts (Tenant and Landlord in separate browser windows) or run `npm run seed`.
+3. Create a flat, open the generated `/join/:token` invite in the second browser, and accept to open `MOVE_IN_OPEN`.
+4. Add room fixtures from the 72-photo pool, watch the counterparty attest or dispute entries, and approve the move-in lock on both accounts.
+5. Start `MOVE_OUT_OPEN`, select post-tenancy after-states (e.g., degraded wall paint vs. restored kitchen counter), watch the score and refund/holdback breakdown update live, lock move-out, and download the signed PDF report.
 
 ---
 
-### Option 3: Hugging Face Spaces (Free Docker Space) — *1 URL*
+## AI Development Experience (Code0)
 
-Hugging Face Spaces offers generous free CPU/RAM Docker containers on a single URL.
+Code0 was used throughout the build as an iterative engineering pair—primarily to accelerate schema design, cryptographic boilerplate, and edge-case debugging while keeping architecture, validation rules, and trade-offs under manual review.
 
-1. Create a new **Space** with **Docker** SDK (`Blank` template).
-2. Add your secrets in **Space Settings → Variables and secrets**: `MONGODB_URI`, `JWT_SECRET`, `RECEIPT_SECRET`, `UPLOAD_STORAGE=mongo`, `PORT=3000`.
-3. In the Space's `README.md` YAML header, include `app_port: 3000` so Hugging Face routes traffic to port `3000`, then push the repository.
+### Specific Tasks Assisted by Code0
 
----
-
-### Option 4: Self-Hosted Docker + Cloudflare Tunnel — *0 Subdomains (Root Apex Domain)*
-
-If you want **zero subdomains** (`https://yourdomain.com` directly) on a free VPS (such as Oracle Cloud Always Free ARM) or home server:
-
-```bash
-docker build -t moveinsaathi .
-docker run -d \
-  --name moveinsaathi \
-  -p 3000:3000 \
-  --env-file .env \
-  --restart unless-stopped \
-  moveinsaathi
-```
-
-Point a Cloudflare Tunnel (`cloudflared`) ingress rule directly from `https://yourdomain.com` to `http://127.0.0.1:3000` and set `APP_URL=https://yourdomain.com`.
+1. **Canonical JSON & SHA-256 Hash-Chain Verifier (`shared/hashchain.ts`)**: Used Code0 to draft recursive key-sorting canonicalization and chain verification (`verifyChain`) returning the exact `firstBrokenSeq`. Reviewed every branch and added unit tests (`T-1` through `T-4`) verifying payload mutation, deletion, and entry swapping detection.
+2. **Optimistic Concurrency & Idempotency in Ledger Appends (`backend/services/ledger.service.ts`)**: Collaborated with Code0 to wrap sequential appends in MongoDB transactions with conditional `chainHeadSeq` updates, bounded retries, and `Idempotency-Key` deduplication. Rejected an initial suggestion to store materialized item projections in a separate collection in favor of an event-sourced reducer (`shared/itemState.ts`) so projections can never drift from the ledger.
+3. **72-Photo Evidence Pool & Cascading Analytics Engine (`shared/evidencePool.ts`, `shared/diff.ts`)**: Used Code0 to structure the 6-fixture pool (30 move-in + 42 move-out photos) and pure analytics function computing condition scores, consensus percentage, photo coverage, and indicative holdback/refund splits, then verified edge cases (unassessed items, disputes, zero-deposit flats) with deterministic `node:test` assertions.
+4. **Debugging Deployment & Dual-Party Race Conditions**: Used Code0 to diagnose and fix a Render `npm install` `ERESOLVE` conflict involving `esbuild` peer dependencies, an atomic `invite.usedAt` race condition during invite acceptance, and a frontend optimistic-attestation timing issue where the phase-lock button could momentarily enable before the final `POST /entries` request settled.
 
 ---
 
-## Comparison of Free Non-Vercel Hosts
+## Error Handling, Testing & Known Limitations
 
-| Host | URL / Subdomains | Build Mode | Persistent Photos/PDFs | Free Tier Notes |
-| --- | --- | --- | --- | --- |
-| **Render** | 1 URL (`*.onrender.com`) | Native Node (`render.yaml`) | Stored in MongoDB | Sleeps after 15 min idle |
-| **Koyeb** | 1 URL (`*.koyeb.app`) | `Dockerfile` or Node | Stored in MongoDB | Fast cold start; 1 free Eco service |
-| **HF Spaces** | 1 URL (`huggingface.co/spaces/...`) | `Dockerfile` (`app_port: 3000`) | Stored in MongoDB | Generous CPU/RAM; sleeps after 48h idle |
-| **VPS + Cloudflare Tunnel** | **0 subdomains** (root domain) | `Dockerfile` | MongoDB or Disk | Always on, zero cold start |
-
----
-
-## Environment Variables
-
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `MONGODB_URI` | Yes (for accounts/ledgers) | — | MongoDB connection string |
-| `MONGODB_DB_NAME` | No | `deposit_proof` | Target MongoDB database name |
-| `JWT_SECRET` | Recommended in prod | Random per boot | Signs `HttpOnly` auth session cookies |
-| `RECEIPT_SECRET` | Recommended in prod | Random per boot | HMAC-SHA256 key for report verification receipts |
-| `UPLOAD_STORAGE` | No | `auto` | `auto` (MongoDB when connected), `mongo`, or `disk` |
-| `UPLOAD_DIR` | No | `./data/uploads` | Local disk directory when `UPLOAD_STORAGE=disk` |
-| `APP_URL` | No | Auto-detected | Base URL used in invite links and PDF QR codes |
-| `CLIENT_ORIGIN` | No | Same as `APP_URL` | Allowed origin for cookie CSRF checks |
-| `PORT` | No | `3000` | HTTP server bind port |
+- **Validation & API Error Format**: All inputs are validated via Zod (`shared/validators.ts`), file uploads inspect magic bytes via `file-type`, `$`-prefixed Mongo operators are stripped, and all errors return a uniform `{ error: { code, message, details? } }` payload (`400`–`429`).
+- **Automated Test Coverage**: `npm test` runs `14` unit and integration tests covering hash-chain tampering, concurrent appends, idempotency keys, upload MIME/size enforcement, author-attestation blocking (`403`), non-member isolation (`404`), cascading analytics, and public zero-PII verification.
+- **Known Limitations**:
+  - Supports two parties (one tenant and one landlord) per flat in v1.
+  - Holdback/refund figures are proportional indicators derived from condition scores rather than automated repair quotes or payment escrow.
+  - Because database administrators with direct root access could rewrite an entire chain from `seq 1`, parties rely on downloaded HMAC-signed receipt JSON files (`GET /api/flats/:id/receipt`) for independent verification against off-platform copies.
 
 ---
 
-## Security & Integrity Safeguards
+## Demonstration & Links
 
-- **Server-Only Secrets**: Database credentials and HMAC/JWT keys live strictly in server environment variables and never enter the Vite bundle.
-- **NoSQL Injection Defense**: Request middleware strips `$`-prefixed operator keys and prototype keys from incoming bodies, queries, and params.
-- **Cookie & CSRF Protection**: Auth tokens are stored in `HttpOnly` cookies with origin checks on state-changing requests and rate limiting on auth/upload routes.
-- **Upload Magic-Byte Verification**: Uploaded files are inspected via `file-type` magic bytes (allowing only JPEG, PNG, and WebP up to 5 MB) and hashed with SHA-256.
-- **Public Verification Privacy**: `/verify/:token` omits tenant/landlord names, emails, and addresses while still allowing anyone to verify the hash chain and HMAC receipt.
+- **GitHub Repository:** `https://github.com/saahil-007/Deposit-Proof`
+- **Public Verification Route (Built-in Demo):** `/verify/demo-12b`
+- **Health Check Route:** `/api/health`
+
+---
+
+## License
+
+Apache-2.0 — see `package.json` for details.
